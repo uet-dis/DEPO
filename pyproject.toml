@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dipe-nids"
+version = "0.1.0"
+description = "DIPE: Directional Inductive Profile Encoding for open-set network intrusion detection"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch==2.11.0",
+    "numpy==2.4.3",
+    "pandas==3.0.1",
+    "scikit-learn==1.8.0",
+    "matplotlib==3.10.8",
+    "pyyaml==6.0.3",
+    "faiss-gpu-cu12==1.14.1.post1; sys_platform == 'linux'",
+    "faiss-cpu==1.14.2; sys_platform != 'linux'",
+]
+
+[tool.setuptools]
+packages = ["dipe"]
+
+# Linux: PyTorch built for CUDA 12.6 (the PyPI wheel of torch 2.11 targets CUDA 13). Windows: PyPI (CPU).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

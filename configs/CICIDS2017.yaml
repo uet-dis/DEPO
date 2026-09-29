@@ -1,0 +1,49 @@
+# CICIDS2017: the settings used in the paper.
+
+data:
+  page: https://www.unb.ca/cic/datasets/ids-2017.html
+  uq_id: null                # downloaded by hand (registration form)
+  csv: []
+  reader: cicids2017
+  rows: 2827829              # flows after cleaning and after removing `drop`
+  drop: [Heartbleed, Infiltration]
+  held_out: [SSH-Patator, DoS Slowhttptest, DoS GoldenEye, Bot, Web Attack - Brute Force, Web Attack - XSS,
+             Web Attack - Sql Injection]
+
+split:
+  seed: 42
+  train: 0.8                  # known flows: train / validation / test
+  validation: 0.1
+  test: 0.1
+  selection_share: 0.5        # validation half that selects the checkpoint; the other half sets tau
+  clip: [-10.0, 10.0]         # min-max scaling fitted on Benign training flows, then clipped
+
+model:
+  embedding_dim: 64
+  encoder_dropout: 0.0
+  head_hidden: [128, 64]
+  head_dropout: 0.2
+
+training:
+  seeds: [1, 2, 3, 42]
+  epochs: 200
+  patience: 30                # stop after this many epochs without a better selection macro-F1
+  min_epochs: 5
+  batch_size: 8192
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  grad_clip: 5.0
+  class_weight_cap: 100.0
+
+rejection:
+  k: 1                        # k-th nearest neighbor
+  frr: 0.01                   # rejection target alpha on the threshold half
+  bank_size: 2000000
+  bank_allocation: proportional   # proportional | equal
+  threshold_rule: global          # global | per_class | benign_attack | class_balanced
+
+analysis:
+  k_values: [1, 5, 10, 20, 50, 100]
+  frr_values: [0.05, 0.01, 0.005, 0.001, 0.0005, 0.0001, 0.00005]
+  bank_sizes: [100000, 500000, 1000000, 2000000]
+  threshold_rules: [global, per_class, benign_attack, class_balanced]
