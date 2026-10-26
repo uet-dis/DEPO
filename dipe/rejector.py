@@ -1,5 +1,5 @@
-# The rejector (Eqs. 6-7): reference bank, k-NN distance, threshold on val_thr and the K+1 decision,
-# plus the MSP and energy scores used for comparison.
+# The rejector: reference bank, k-NN distance, threshold on val_thr and the K+1 decision, plus the MSP and
+# energy scores of the head used for comparison.
 import numpy as np
 import torch
 
@@ -8,8 +8,8 @@ THRESHOLD_RULES = ("global", "per_class", "benign_attack", "class_balanced")
 
 # Reference bank
 
-def stratified_cap_idx(y, max_n, seed):
-    # Proportional allocation by largest remainder, at least one row per class.
+def sample_bank(y, max_n, seed):
+    # Training rows of the bank: proportional allocation by largest remainder, at least one row per class.
     y = np.asarray(y)
     max_n = int(max_n)
     if max_n <= 0:
@@ -36,48 +36,12 @@ def stratified_cap_idx(y, max_n, seed):
     return idx
 
 
-def equal_cap_idx(y, max_n, seed):
-    # Equal allocation: the largest per-class level that fits, remainder to the first classes.
-    y = np.asarray(y)
-    max_n = int(max_n)
-    if max_n <= 0:
-        raise ValueError("Bank size must be positive")
-    if len(y) <= max_n:
-        return np.arange(len(y), dtype=np.int64)
-    classes, counts = np.unique(y, return_counts=True)
-    if max_n < len(classes):
-        raise ValueError("Bank size must cover every class")
-    low, high = 0, int(counts.max())
-    while low < high:
-        mid = (low + high + 1) // 2
-        if np.minimum(counts, mid).sum() <= max_n:
-            low = mid
-        else:
-            high = mid - 1
-    alloc = np.minimum(counts, low).astype(np.int64)
-    eligible = np.flatnonzero(alloc < counts)
-    alloc[eligible[:max_n - int(alloc.sum())]] += 1
-    rng, chunks = np.random.default_rng(int(seed)), []
-    for c, n_take in zip(classes, alloc):
-        chunks.append(rng.choice(np.flatnonzero(y == c), int(n_take), replace=False))
-    idx = np.sort(np.concatenate(chunks)).astype(np.int64, copy=False)
-    assert len(idx) == max_n and len(np.unique(idx)) == max_n
-    return idx
-
-
-def sample_bank(y, size, allocation, seed):
-    if allocation == "proportional":
-        return stratified_cap_idx(y, size, seed)
-    if allocation == "equal":
-        return equal_cap_idx(y, size, seed)
-    raise ValueError(f"Unknown bank allocation {allocation!r}")
-
-
 def build_index(bank, backend=None):
-    # Exact flat L2 index; on GPU when available and the bank exceeds 200,000 rows.
+    # Exact flat L2 index, on the GPU when one is available (the cost is queries x bank, so a small bank searched by
+    # millions of flows is slow on the CPU too).
     import faiss
     gpus = faiss.get_num_gpus() if hasattr(faiss, "get_num_gpus") else 0
-    use_gpu = backend == "gpu" or (backend is None and gpus > 0 and len(bank) > 200_000)
+    use_gpu = backend == "gpu" or (backend is None and gpus > 0)
     if use_gpu and not gpus:
         raise RuntimeError("FAISS GPU backend is unavailable")
     if use_gpu:
@@ -102,7 +66,7 @@ def fit_bank(z, backend=None):
 
 
 def knn_distance(bank, z, ks=(1,)):
-    # Eq. 6: Euclidean distance to the k-th normalized bank vector (FAISS returns squares).
+    # Euclidean distance to the k-th nearest normalized bank vector (FAISS returns squares).
     q = normalize(z)
     out = np.empty((len(q), len(ks)), np.float64)
     columns = np.array(ks) - 1
@@ -147,7 +111,7 @@ def calibrate(scores, labels, K, benign_id, frr=.01, rule="global"):
 
 
 def decide(scores, predictions, threshold, K):
-    # Eq. 7: reject only when the score exceeds the threshold; ties are accepted.
+    # Reject only when the score exceeds the threshold; ties are accepted.
     if threshold["rule"] in ("per_class", "benign_attack"):
         tau = threshold["by_class"][predictions]
     else:

@@ -1,10 +1,13 @@
-# The DIPE encoder and the known-class head (Eqs. 2-4), with the five encoders of the ablation study.
+# The DIPE encoder and the training head, with the encoders of the ablation study.
 import numpy as np
 import torch
 from torch import nn
 
-# `dipe` is the full encoder; the other five are the encoders of the ablation study.
-ENCODERS = ("dipe", "flow-only", "undirected-shared", "source-only", "destination-only", "no-self-exclusion")
+# `dipe` (directional profiles, separate source and destination projections) is the full encoder; the other eight
+# are the ablation encoders. flow-only-matched has DIPE's layers and parameter count, both endpoint branches reading
+# the flow attributes instead of the profiles.
+ENCODERS = ("dipe", "flow-only", "undirected-shared", "source-only", "destination-only", "no-self-exclusion",
+            "directional-shared", "undirected-separate", "flow-only-matched")
 
 
 class Encoder(nn.Module):
@@ -14,11 +17,11 @@ class Encoder(nn.Module):
             raise ValueError(f"Unknown encoder {name!r}; choose from {', '.join(ENCODERS)}")
         model = model or {}
         self.name = name
-        self.undirected = name == "undirected-shared"
-        self.leave_one_out = name not in ("flow-only", "no-self-exclusion")
+        self.undirected = name in ("undirected-shared", "undirected-separate")
+        self.leave_one_out = name not in ("flow-only", "no-self-exclusion", "flow-only-matched")
         self.use_src = name != "destination-only"
         self.use_dst = name != "source-only"
-        self.shared = name == "undirected-shared"
+        self.shared = name in ("undirected-shared", "directional-shared")
         # Creation order fc_in, fc_out, fc_edge fixes the random stream of the initialization.
         if name != "flow-only":
             if self.use_dst and not self.shared:
@@ -39,8 +42,10 @@ class Encoder(nn.Module):
             return self.dropout(self.fc_edge(x))
         src, dst = edge[0], edge[1]
         src_profile, dst_profile = mean_out[src], mean_in[dst]
-        if leave_one_out:
-            # Eq. 3: training and bank edges drop their own contribution. A self-loop is
+        if self.name == "flow-only-matched":
+            src_profile = dst_profile = x
+        elif leave_one_out:
+            # Self-exclusion: training and bank edges drop their own contribution. A self-loop is
             # counted twice in the undirected profile, so it is removed twice.
             count = torch.where(src == dst, 2, 1) if self.undirected else 1
             src_profile = leave_one_out_mean(mean_out, degrees[1], src, x, count)
@@ -84,7 +89,7 @@ def leave_one_out_mean(mean_table, degree_table, nodes, x, count=1):
 
 
 def training_profiles(graph, device="cpu", undirected=False):
-    # Eq. 2: exact incoming/outgoing means over training edges, summed on CPU in edge order.
+    # Directional profiles: exact incoming/outgoing means over training edges, summed on CPU in edge order.
     edge, x, n = graph["edge_index"].cpu(), graph["edge_attr"].cpu().float(), graph["num_nodes"]
     totals, counts = [], []
     for nodes in (edge[1], edge[0]):
@@ -109,7 +114,7 @@ def training_profiles(graph, device="cpu", undirected=False):
 
 @torch.no_grad()
 def embed(encoder, graph, context, batch_size, device="cpu", indices=None, self_exclusion=False):
-    # Queries use the full training profiles; bank edges use self-exclusion (Eq. 3).
+    # Queries use the full training profiles; training and bank edges use self-exclusion.
     if indices is None:
         indices = torch.arange(len(graph["y"]))
     indices = torch.as_tensor(indices, dtype=torch.long)

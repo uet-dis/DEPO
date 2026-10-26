@@ -8,6 +8,7 @@ from sklearn.metrics import (average_precision_score, confusion_matrix, f1_score
                              precision_recall_fscore_support, roc_auc_score)
 
 from . import figures
+from .classifier import classifier_path, classify, encoder_fingerprint, load_classifier
 from .config import ROOT, dataset_name, default_device, load_config, write_json
 from .encoder import embed, head_logits, training_profiles
 from .openset_data import load_data
@@ -19,9 +20,10 @@ EVAL_SPLITS = ("val_sel", "val_thr", "test_known", "test_unknown")
 
 # The headline metrics of the paper, and how metrics and settings are named when printed.
 
-HEADLINE = ["kp1_all", "unk_recall", "auroc_allknown", "auprc", "known_fr"]
+HEADLINE = ["kp1_all", "unk_recall", "unk_precision", "auroc_allknown", "known_fr"]
 SUMMARY_METRICS = HEADLINE + ["closed_known_macro_f1"]
-LABELS = dict(kp1_all="K+1 macro-F1", unk_recall="unknown recall", auroc_allknown="AUROC", auprc="AUPRC",
+LABELS = dict(kp1_all="K+1 macro-F1", unk_recall="unknown recall", unk_precision="unknown precision",
+              auroc_allknown="AUROC", auprc="AUPRC",
               known_fr="known FRR", closed_known_macro_f1="closed-set macro-F1", benign_frr="Benign FRR",
               known_attack_frr="known-attack FRR", assigned_unknown_rate="assigned Unknown",
               bank_actual="bank flows", bank_requested="bank size", frr_nominal="alpha",
@@ -105,16 +107,22 @@ def evaluation_state(dataset, encoder, seed, root=ROOT, device=None, data=None, 
         context = training_profiles(graphs["train"], device, net.undirected)
     batch = config["training"]["batch_size"]
     z = {n: embed(net, graphs[n], context, batch, device) for n in EVAL_SPLITS}
+    # The extra-trees label of an accepted flow; the head logits serve MSP and energy only.
     logits = {n: head_logits(head, value, batch, device) for n, value in z.items()}
+    path = classifier_path(dataset, encoder, seed, root)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found; run `python main.py train` (it fits the label)")
+    model = load_classifier(path, encoder_fingerprint(checkpoint))
+    predictions = {n: classify(model, value) for n, value in z.items()}
+    del model
     return dict(config=config, graphs=graphs, metadata=metadata, encoder=net, head=head, checkpoint=checkpoint,
-                context=context, device=device, seed=seed, z=z, logits=logits,
-                predictions={n: v.argmax(1).astype(np.int64) for n, v in logits.items()})
+                context=context, device=device, seed=seed, z=z, logits=logits, predictions=predictions)
 
 
-def build_bank(state, size, allocation, backend=None):
-    # The bank is re-sampled per seed; its profiles stay the full training profiles.
+def build_bank(state, size, backend=None):
+    # The bank is re-sampled per seed from the training flows, embedded with self-excluded profiles.
     train = state["graphs"]["train"]
-    indices = sample_bank(train["y"].numpy(), size, allocation, state["seed"])
+    indices = sample_bank(train["y"].numpy(), size, state["seed"])
     z = embed(state["encoder"], train, state["context"], state["config"]["training"]["batch_size"],
               state["device"], indices, state["encoder"].leave_one_out)
     return fit_bank(z, backend), indices
@@ -129,23 +137,19 @@ def evaluation_folder(dataset, encoder, settings, checkpoint, root=ROOT):
     label = "default"
     if not default:
         label = (f"k{settings['k']}-frr{settings['frr']:g}-bank{settings['bank_size']}"
-                 f"-{settings['bank_allocation']}-{settings['threshold_rule']}-epochs{budget[0]}-patience{budget[1]}")
+                 f"-{settings['threshold_rule']}-epochs{budget[0]}-patience{budget[1]}")
     return Path(root) / "outputs" / dataset_name(dataset) / encoder / "eval" / label
 
 
-def evaluate_seed(dataset, encoder, seed, root=ROOT, k=None, frr=None, bank_size=None, bank_allocation=None,
-                  threshold_rule=None, save_scores=False, state=None, precomputed=None, data=None, context=None):
-    state = state or evaluation_state(dataset, encoder, seed, root, data=data, context=context)
-    given = dict(k=k, frr=frr, bank_size=bank_size, bank_allocation=bank_allocation, threshold_rule=threshold_rule)
+def evaluate_seed(dataset, encoder, seed, root=ROOT, k=None, frr=None, bank_size=None, threshold_rule=None,
+                  state=None):
+    state = state or evaluation_state(dataset, encoder, seed, root)
+    given = dict(k=k, frr=frr, bank_size=bank_size, threshold_rule=threshold_rule)
     settings = {n: state["config"]["rejection"][n] if v is None else v for n, v in given.items()}
     if settings["k"] < 1 or settings["bank_size"] < settings["k"]:
         raise ValueError("Require 1 <= k <= bank size")
-    if precomputed is None:
-        bank, indices = build_bank(state, settings["bank_size"], settings["bank_allocation"])
-        scores = {n: knn_distance(bank, z, (settings["k"],))[:, 0] for n, z in state["z"].items()}
-        backend = bank[2]
-    else:
-        scores, indices, backend = precomputed
+    bank, indices = build_bank(state, settings["bank_size"])
+    scores = {n: knn_distance(bank, z, (settings["k"],))[:, 0] for n, z in state["z"].items()}
     graphs, metadata, predictions = state["graphs"], state["metadata"], state["predictions"]
     threshold = calibrate(scores["val_thr"], graphs["val_thr"]["y"].numpy(), metadata["K"],
                           metadata["benign_id"], settings["frr"], settings["threshold_rule"])
@@ -156,20 +160,13 @@ def evaluate_seed(dataset, encoder, seed, root=ROOT, k=None, frr=None, bank_size
     bank_counts = np.bincount(graphs["train"]["y"][indices].numpy(), minlength=metadata["K"])
     result.update(
         dataset=dataset_name(dataset), encoder=encoder, seed=seed, settings=settings,
-        model=state["checkpoint"]["source"], backend=backend, bank_actual=len(indices),
+        model=state["checkpoint"]["source"], backend=bank[2], bank_actual=len(indices),
         bank_counts=dict(zip(metadata["classes"], bank_counts.tolist())),
         held_out_recall=[dict(class_name=name, support=int((unknown_id == i).sum()),
                               recall=float((unknown_final[unknown_id == i] == metadata["K"]).mean()))
                          for i, name in enumerate(metadata["unknown_classes"])])
     folder = evaluation_folder(dataset, encoder, settings, state["checkpoint"], root)
     write_json(folder / f"seed_{seed}.json", result)
-    if save_scores:
-        arrays = {}
-        for name in scores:
-            arrays[f"{name}_distance"] = scores[name]
-            arrays[f"{name}_prediction"] = predictions[name]
-            arrays[f"{name}_row_id"] = graphs[name]["row_id"].numpy()
-        np.savez_compressed(folder / f"seed_{seed}_scores.npz", **arrays)
     print(f"{dataset_name(dataset)} {encoder} seed {seed}: "
           + ", ".join(f"{LABELS[m]} {result[m]:.4f}" for m in HEADLINE))
     return dict(result, folder=folder)
@@ -191,7 +188,7 @@ def mean_confusion(dataset, results):
 
 def summarize_evaluation(dataset, encoder, results, root=ROOT):
     # Mean and SD over the seeds just evaluated: printed, saved as summary.csv next to the seed files,
-    # with the confusion matrix of Fig. 3.
+    # with the mean confusion matrix.
     if len({result["folder"] for result in results}) != 1:
         raise ValueError("Cannot summarize seeds evaluated with different settings or training budgets")
     folder = results[0]["folder"]

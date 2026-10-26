@@ -122,6 +122,12 @@ def model_config(config, encoder, seed, metadata, epochs=None, patience=None):
                 classes=metadata["classes"], model=config["model"], training=training)
 
 
+def same_settings(stored, current):
+    # The list of seeds a config runs is not a training setting: a model keeps matching when the list grows.
+    strip = lambda c: dict(c, training={k: v for k, v in c["training"].items() if k != "seeds"})
+    return strip(stored) == strip(current)
+
+
 def train_seed(dataset, encoder, seed, root=ROOT, epochs=None, patience=None, force=False, log_every=10,
                device=None, context=None, models=None, data=None):
     config = load_config(dataset)
@@ -131,7 +137,7 @@ def train_seed(dataset, encoder, seed, root=ROOT, epochs=None, patience=None, fo
     label = f"{config['dataset']} {encoder} seed {seed}"
     if path.exists() and not force:
         existing = torch.load(path, map_location="cpu", weights_only=True)
-        if existing["config"] != stored:
+        if not same_settings(existing["config"], stored):
             raise ValueError(f"{path} was trained with other settings; use --force to replace it")
         print(f"{label}: model already present ({existing['source']})")
         return existing

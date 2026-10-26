@@ -4,8 +4,8 @@ This repository provides the official code and pretrained models for our paper.
 
 DIPE classifies each network flow into one of the known classes or rejects it as Unknown. It encodes a flow
 together with the outgoing profile of its source and the incoming profile of its destination, both computed
-from training flows only. A flow is rejected when its distance to the nearest training flow exceeds a
-threshold set on known validation flows.
+from training flows only. An extra-trees classifier gives the known class, and a flow is rejected when its
+distance to the nearest training flow in the reference bank exceeds a threshold set on known validation flows.
 
 ## Structure
 
@@ -13,12 +13,13 @@ threshold set on known validation flows.
 DIPE/
 ├── main.py                 command line (python main.py <step> --dataset <name>) and self-test
 ├── pyproject.toml          Python packages
-├── configs/                settings of each dataset
+├── configs/                settings of each dataset, with its held-out partitions
 └── dipe/
-    ├── config.py           paths and settings
-    ├── openset_data.py     download, open-set split, scaling, IP graph
-    ├── encoder.py          DIPE encoder, known-class head, ablation encoders
+    ├── config.py           paths, settings and partitions
+    ├── openset_data.py     download, cleaning, open-set split, scaling, IP graph
+    ├── encoder.py          DIPE encoder, training head, ablation encoders
     ├── training.py         training and checkpoints
+    ├── classifier.py       extra-trees known-class classifier
     ├── rejector.py         reference bank, k-NN distance, threshold
     ├── evaluation.py       metrics
     ├── analysis.py         sensitivity analysis
@@ -55,6 +56,9 @@ page, download `GeneratedLabelledFlows.zip` (not `MachineLearningCSV.zip`, which
 and put it in `data/raw/`.
 
 ## Training and evaluation
+
+`train` trains the encoder with its head and then fits the extra-trees classifier; `evaluate` builds the
+reference bank, sets the threshold and scores the test flows.
 
 ### NF-CSE-CIC-IDS2018-v2
 
@@ -102,25 +106,37 @@ python main.py evaluate --dataset all
 
 ## Pretrained models
 
-`python main.py download --models` downloads the pretrained models into `checkpoints/`. Alternatively,
+`python main.py download --models` downloads the pretrained encoders into `checkpoints/`. Alternatively,
 download `models.zip` from the [release page](https://github.com/uet-dis/DIPE/releases/latest) and unzip it
 in the repository folder. The pretrained models need the prepared datasets: run `download` and `prepare` as
-above, then:
+above; `train` then keeps each pretrained encoder and only fits its extra-trees classifier:
 
 ```bash
+python main.py train    --dataset NF-CSE-CIC-IDS2018-v2
 python main.py evaluate --dataset NF-CSE-CIC-IDS2018-v2
-python main.py evaluate --dataset NF-UNSW-NB15-v2
-python main.py evaluate --dataset NF-BoT-IoT-v2
-python main.py evaluate --dataset CICIDS2017
-python main.py evaluate --dataset all              # the four datasets
+python main.py train    --dataset all                    # the four datasets
+python main.py evaluate --dataset all
 ```
 
 ## Ablation and sensitivity
 
 ```bash
-python main.py train    --dataset all --encoder all      # DIPE and the five ablation encoders
+python main.py train    --dataset all --encoder all      # DIPE and the eight ablation encoders
 python main.py evaluate --dataset all --encoder all
 python main.py analyze  --dataset all --encoder all      # other k, alpha, banks and threshold rules; MSP, energy
+```
+
+## Held-out partitions
+
+The config of each dataset lists five other held-out class sets (`P1` ... `P5`); the config of NF-BoT-IoT-v2 also
+lists the host split (`host`). Each partition is prepared, trained and evaluated on its own:
+
+```bash
+python main.py prepare  --dataset NF-UNSW-NB15-v2 --partition P1
+python main.py train    --dataset NF-UNSW-NB15-v2 --partition P1
+python main.py evaluate --dataset NF-UNSW-NB15-v2 --partition P1
+python main.py evaluate --dataset CICIDS2017      --partition all     # after prepare and train
+python main.py evaluate --dataset NF-BoT-IoT-v2   --partition host
 ```
 
 `all` can be replaced by one dataset name. Settings are in `configs/<dataset>.yaml`; `python main.py --help`

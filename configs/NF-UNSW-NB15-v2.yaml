@@ -5,9 +5,16 @@ data:
   uq_id: 8c6e2a00-ef9c-11ed-827d-e762de186848
   csv: [NF-UNSW-NB15-v2.csv]
   reader: plain
-  rows: 2390275              # flows after cleaning and after removing `drop`
+  rows: 2390275              # flows of the official file after cleaning and removing `drop`
   drop: []
   held_out: [Exploits, Shellcode, Worms]
+
+partitions:                   # other held-out class sets (--partition P1 ... P5), drawn from class counts
+  P1: {held_out: [Analysis, Exploits, Worms]}
+  P2: {held_out: [Analysis, Generic, Worms]}
+  P3: {held_out: [Exploits, Fuzzers, Worms]}
+  P4: {held_out: [DoS, Exploits, Worms]}
+  P5: {held_out: [Generic, Reconnaissance, Worms]}
 
 split:
   seed: 42
@@ -24,7 +31,7 @@ model:
   head_dropout: 0.2
 
 training:
-  seeds: [1, 2, 3, 42]
+  seeds: [1, 2, 3, 41, 42, 43]
   epochs: 200
   patience: 30                # stop after this many epochs without a better selection macro-F1
   min_epochs: 5
@@ -38,7 +45,6 @@ rejection:
   k: 1                        # k-th nearest neighbor
   frr: 0.01                   # rejection target alpha on the threshold half
   bank_size: 2000000
-  bank_allocation: proportional   # proportional | equal
   threshold_rule: global          # global | per_class | benign_attack | class_balanced
 
 analysis:

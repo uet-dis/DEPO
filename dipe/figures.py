@@ -1,4 +1,4 @@
-# Paper figures from per-seed records: Fig. 3 (confusion) and Fig. 4 (sensitivity).
+# Figures from per-seed records: mean confusion matrices and the sensitivity of the rejector.
 from pathlib import Path
 
 import matplotlib
@@ -45,7 +45,7 @@ def confusion(dataset, frame, out):
                     color="white" if rate > .5 else "black")
     plt.colorbar(image, ax=ax, fraction=.046, pad=.04, label="Row-normalized recall")
     fig.tight_layout()
-    return save(fig, Path(out) / f"confusion_{dataset}.pdf")
+    return save(fig, Path(out) / f"confusion_{dataset.replace('/', '_')}.pdf")
 
 
 def curve(rows, x_field):
@@ -59,19 +59,16 @@ def curve(rows, x_field):
 
 
 def sensitivity(frame, out):
-    # (a) neighbor count, (b) rejection target, (c, d) bank size for both allocations; full DIPE only.
+    # (a) neighbor count, (b) rejection target, (c) bank size; full DIPE only.
     frame = frame[frame.encoder == "dipe"]
     plt.rcParams.update({"font.size": 9, "axes.titlesize": 9, "legend.fontsize": 9, "pdf.fonttype": 42})
-    fig, axes = plt.subplots(2, 2, figsize=(7.16, 5.8))
-    axes = axes.ravel()
+    fig, axes = plt.subplots(1, 3, figsize=(7.16, 3.2))
     k_values, frr_values = sorted(frame[frame.panel == "neighbors"].k.unique()), []
     for dataset in DATASETS:
         rows = frame[frame.dataset == dataset]
         panels = [(axes[0], rows[rows.panel == "neighbors"], "k", lambda s: s.index),
-                  (axes[1], rows[rows.panel == "rejection_target"], "frr_nominal", lambda s: s.index * 100)]
-        for ax, allocation in zip(axes[2:], ("proportional", "equal")):
-            bank = rows[(rows.panel == "bank") & (rows.allocation == allocation)]
-            panels.append((ax, bank, "bank_requested", lambda s: s.actual / 1e6))
+                  (axes[1], rows[rows.panel == "rejection_target"], "frr_nominal", lambda s: s.index * 100),
+                  (axes[2], rows[rows.panel == "bank"], "bank_requested", lambda s: s.actual / 1e6)]
         for index, (ax, part, x_field, x_of) in enumerate(panels):
             stats = curve(part, x_field)
             if stats is None:
@@ -86,19 +83,15 @@ def sensitivity(frame, out):
     axes[1].set_xscale("log")
     axes[1].invert_xaxis()
     axes[1].set(xlabel="Nominal false-reject rate (%)", ylabel="Score", title="(b) Rejection target")
-    for ax, title in zip(axes[2:], ("(c) Bank: proportional allocation", "(d) Bank: equal allocation")):
-        ax.set(xscale="log", xlabel="Actual bank size (million)", ylabel="Score", title=title)
-        ax.set_xticks([.1, .5, 1, 2], ["0.1", "0.5", "1", "2"])
-    limits = (min(ax.get_ylim()[0] for ax in axes[2:]), max(ax.get_ylim()[1] for ax in axes[2:]))
-    for ax in axes[2:]:
-        ax.set_ylim(limits)
+    axes[2].set(xscale="log", xlabel="Actual bank size (million)", ylabel="Score", title="(c) Bank size")
+    axes[2].set_xticks([.1, .5, 1, 2], ["0.1", "0.5", "1", "2"])
     for ax in axes:
         ax.grid(alpha=.25)
         ax.spines[["top", "right"]].set_visible(False)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(.5, .055), ncol=2, frameon=False)
+    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(.5, .1), ncol=4, frameon=False)
     frr = ", ".join(f"{v * 100:g}%" for v in frr_values)
     fig.text(.5, .005, "Solid: K+1 macro-F1 (mean +/- SD); dashed: unknown recall.\n"
-                       f"(a,c,d): FRR {frr}; (b,c,d): k=1.", ha="center", fontsize=9)
-    fig.tight_layout(rect=(0, .16, 1, 1))
+                       f"(a,c): FRR {frr}; (b,c): k=1.", ha="center", fontsize=9)
+    fig.tight_layout(rect=(0, .2, 1, 1))
     return save(fig, Path(out) / "sensitivity.pdf")

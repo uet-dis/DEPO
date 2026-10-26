@@ -5,9 +5,16 @@ data:
   uq_id: ce5161d0-ef9c-11ed-827d-e762de186848
   csv: [NF-CSE-CIC-IDS2018-v2.csv, NF-CICIDS2018-v2.csv]
   reader: chunked
-  rows: 18893708              # flows after cleaning and after removing `drop`
+  rows: 18893708              # flows of the official file after cleaning and removing `drop`
   drop: []
   held_out: [DDOS attack-LOIC-UDP, DoS attacks-SlowHTTPTest, FTP-BruteForce]
+
+partitions:                   # other held-out class sets (--partition P1 ... P5), drawn from class counts
+  P1: {held_out: [Brute Force -XSS, DoS attacks-Hulk, SQL Injection]}
+  P2: {held_out: [Brute Force -Web, Brute Force -XSS, SQL Injection]}
+  P3: {held_out: [Brute Force -XSS, SQL Injection, SSH-Bruteforce]}
+  P4: {held_out: [Brute Force -XSS, DoS attacks-Slowloris, SQL Injection]}
+  P5: {held_out: [Brute Force -XSS, FTP-BruteForce, SQL Injection]}
 
 split:
   seed: 42
@@ -24,7 +31,7 @@ model:
   head_dropout: 0.2
 
 training:
-  seeds: [1, 2, 3, 42]
+  seeds: [1, 2, 3, 41, 42, 43]
   epochs: 200
   patience: 30                # stop after this many epochs without a better selection macro-F1
   min_epochs: 5
@@ -38,7 +45,6 @@ rejection:
   k: 1                        # k-th nearest neighbor
   frr: 0.01                   # rejection target alpha on the threshold half
   bank_size: 2000000
-  bank_allocation: proportional   # proportional | equal
   threshold_rule: global          # global | per_class | benign_attack | class_balanced
 
 analysis:

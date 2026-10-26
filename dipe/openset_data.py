@@ -1,5 +1,6 @@
-# Open-set data: download, raw flows, open-set split (held-out classes in the test set only), validation
-# halves, scaling fitted on Benign training flows, and the IP graph. `python main.py download|prepare`.
+# Open-set data: download, raw flows (records under more than one label removed), open-set split (held-out
+# classes in the test set only; or the host split), validation halves, scaling fitted on Benign training flows,
+# and the IP graph. `python main.py download|prepare`.
 import json
 import time
 import urllib.request
@@ -156,7 +157,28 @@ def load_raw(dataset, root=ROOT):
     if len(raw) != data["rows"]:
         raise ValueError(f"{name}: expected {data['rows']:,} flows after cleaning, got {len(raw):,}; "
                          f"check that data/raw holds the official release")
-    return raw
+    multi = multilabel_rows(raw)
+    if multi.any():
+        print(f"{name}: removed {multi.sum():,} flows whose record also appears under another label")
+    return raw[~multi].copy()
+
+
+def multilabel_rows(raw):
+    # Rows whose record (both addresses and every flow attribute) appears under more than one label; every copy
+    # goes. Records are grouped by a 64-bit row hash, and the exact column values confirm each candidate.
+    columns = [c for c in raw.columns if c not in ("Label", "Attack", "Label_15class", "row_id")]
+    label = pd.factorize(raw.Attack.astype(str))[0]
+    key = np.concatenate([pd.util.hash_pandas_object(raw.iloc[i:i + 2_000_000][columns], index=False).to_numpy()
+                          for i in range(0, len(raw), 2_000_000)])
+    order = np.argsort(key, kind="stable")
+    start = np.r_[0, np.flatnonzero(key[order][1:] != key[order][:-1]) + 1]
+    mixed = np.minimum.reduceat(label[order], start) != np.maximum.reduceat(label[order], start)
+    candidates = np.sort(order[np.repeat(mixed, np.diff(np.r_[start, len(order)]))])
+    record = raw.iloc[candidates][columns].groupby(columns, dropna=False, sort=False).ngroup().to_numpy()
+    exact = pd.Series(label[candidates]).groupby(record).transform("nunique").to_numpy() > 1
+    out = np.zeros(len(raw), bool)
+    out[candidates[exact]] = True
+    return out
 
 
 # Open-set split, scaling and graphs
@@ -171,6 +193,8 @@ def split(raw, config):
     missing = set(held_out) - set(raw.Attack.astype(str))
     if missing:
         raise ValueError(f"Held-out classes not found: {sorted(missing)}")
+    if "host_seed" in config["data"]:
+        return host_split(raw, config)
     is_unknown = raw.Attack.astype(str).isin(held_out)
     known, unknown = raw[~is_unknown].copy(), raw[is_unknown].copy()
     train, rest = train_test_split(known, train_size=cfg["train"], random_state=cfg["seed"],
@@ -179,6 +203,21 @@ def split(raw, config):
                                  random_state=cfg["seed"], stratify=rest.Attack.astype(str), shuffle=True)
     parts = dict(train=train, val=val, test_known=test, test_unknown=unknown)
     return {name: part.reset_index(drop=True) for name, part in parts.items()}
+
+
+def host_split(raw, config):
+    # Each host (IP address) goes to train, validation or test with the split's shares; a flow is kept only when
+    # both endpoints fall in the same part, and held-out flows only in the test part.
+    cfg = config["split"]
+    src, dst = raw.IPV4_SRC_ADDR.astype(str).to_numpy(), raw.IPV4_DST_ADDR.astype(str).to_numpy()
+    hosts = pd.Index(sorted(pd.unique(np.concatenate([src, dst]))))
+    draws = np.random.default_rng(config["data"]["host_seed"]).random(len(hosts))
+    part = np.searchsorted(np.cumsum([cfg["train"], cfg["validation"], cfg["test"]]), draws, side="right")
+    s, d = part[hosts.get_indexer(src)], part[hosts.get_indexer(dst)]
+    held = raw.Attack.astype(str).isin(config["data"]["held_out"]).to_numpy()
+    pick = lambda mask: raw[(s == d) & mask].reset_index(drop=True)
+    return dict(train=pick(~held & (s == 0)), val=pick(~held & (s == 1)), test_known=pick(~held & (s == 2)),
+                test_unknown=pick(held & (s == 2)))
 
 
 def validation_halves(parts, config):

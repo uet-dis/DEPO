@@ -13,15 +13,25 @@ DATASETS = ("NF-CSE-CIC-IDS2018-v2", "NF-UNSW-NB15-v2", "NF-BoT-IoT-v2", "CICIDS
 
 
 def dataset_name(value):
+    # A dataset, or "<dataset>/<partition>" for a partition listed in the dataset's config (outputs and checkpoints
+    # of a partition sit in a folder of that name).
+    base, _, partition = value.partition("/")
     for name in DATASETS:
-        if value.casefold() == name.casefold():
-            return name
+        if base.casefold() == name.casefold():
+            return f"{name}/{partition}" if partition else name
     raise ValueError(f"Unknown dataset {value!r}; choose from {', '.join(DATASETS)}")
 
 
 def load_config(dataset):
     name = dataset_name(dataset)
-    config = yaml.safe_load((CONFIGS / f"{name}.yaml").read_text(encoding="utf-8"))
+    base, _, partition = name.partition("/")
+    config = yaml.safe_load((CONFIGS / f"{base}.yaml").read_text(encoding="utf-8"))
+    if partition:
+        # A partition replaces data settings of the main split: held_out, or host_seed for the host split.
+        partitions = config.get("partitions", {})
+        if partition not in partitions:
+            raise ValueError(f"{base} has no partition {partition!r}; choose from {', '.join(partitions) or 'none'}")
+        config["data"] = dict(config["data"], **partitions[partition])
     return dict(config, dataset=name)
 
 
