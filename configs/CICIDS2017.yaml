@@ -5,17 +5,16 @@ data:
   uq_id: null                # downloaded by hand (registration form)
   csv: []
   reader: cicids2017
-  rows: 2827829              # flows of the official file after cleaning and removing `drop`
-  drop: [Heartbleed, Infiltration]
-  held_out: [SSH-Patator, DoS Slowhttptest, DoS GoldenEye, Bot, Web Attack - Brute Force, Web Attack - XSS,
-             Web Attack - Sql Injection]
+  rows: 2827876              # flows of the official file after cleaning (every class kept)
+  drop: []
+  held_out: [DoS GoldenEye, DoS Slowhttptest, Heartbleed, Infiltration, Web Attack - Sql Injection]
 
-partitions:                   # other held-out class sets (--partition P1 ... P5), drawn from class counts
-  P1: {held_out: [DoS GoldenEye, DoS Hulk, FTP-Patator, PortScan, SSH-Patator, Web Attack - Brute Force, Web Attack - Sql Injection]}
-  P2: {held_out: [DDoS, DoS GoldenEye, DoS Slowhttptest, DoS slowloris, FTP-Patator, Web Attack - Brute Force, Web Attack - Sql Injection]}
-  P3: {held_out: [Bot, DDoS, DoS Slowhttptest, PortScan, Web Attack - Brute Force, Web Attack - Sql Injection, Web Attack - XSS]}
-  P4: {held_out: [DDoS, DoS GoldenEye, DoS Hulk, DoS Slowhttptest, DoS slowloris, FTP-Patator, Web Attack - Sql Injection]}
-  P5: {held_out: [Bot, DDoS, DoS slowloris, FTP-Patator, PortScan, Web Attack - Brute Force, Web Attack - Sql Injection]}
+partitions:                   # other held-out class sets (--partition P1 ... P5)
+  P1: {held_out: [Heartbleed, Infiltration, PortScan, Web Attack - Brute Force, Web Attack - Sql Injection]}
+  P2: {held_out: [DDoS, Heartbleed, Infiltration, SSH-Patator, Web Attack - Sql Injection]}
+  P3: {held_out: [DoS Hulk, Heartbleed, Infiltration, PortScan, Web Attack - Sql Injection]}
+  P4: {held_out: [DoS slowloris, Heartbleed, Infiltration, Web Attack - Sql Injection, Web Attack - XSS]}
+  P5: {held_out: [Bot, FTP-Patator, Heartbleed, Infiltration, Web Attack - Sql Injection]}
 
 split:
   seed: 42
@@ -34,7 +33,7 @@ model:
 training:
   seeds: [1, 2, 3, 41, 42, 43]
   epochs: 200
-  patience: 30                # stop after this many epochs without a better selection macro-F1
+  patience: 100               # stop after this many epochs without a better selection macro-F1
   min_epochs: 5
   batch_size: 8192
   learning_rate: 0.001
