@@ -32,8 +32,8 @@ model:
 
 training:
   seeds: [1, 2, 3, 41, 42, 43]
-  epochs: 200
-  patience: 100               # stop after this many epochs without a better selection macro-F1
+  epochs: 400
+  patience: 250               # stop after this many epochs without a better selection macro-F1
   min_epochs: 5
   batch_size: 8192
   learning_rate: 0.001
