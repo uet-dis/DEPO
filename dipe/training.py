@@ -52,7 +52,8 @@ def train_pair(train, val, K, F, seed, name, config, epochs=None, patience=None,
     weight = inverse_freq_weights(train["y"], K, cfg["class_weight_cap"]).to(device)
     loss_fn = nn.CrossEntropyLoss(weight=weight)
     optimizer = torch.optim.AdamW(params, lr=cfg["learning_rate"], weight_decay=cfg["weight_decay"])
-    means, degrees = context if context is not None else training_profiles(train, device, encoder.undirected)
+    means, degrees = context if context is not None else training_profiles(train, device, encoder.undirected,
+                                                                            encoder.squares)
     batch, n_train, n_val = cfg["batch_size"], len(train["y"]), len(val["y"])
     best_f1, best_epoch, stale, best, history = -1., 0, 0, None, []
     for epoch in range(1, epochs + 1):
@@ -81,7 +82,7 @@ def train_pair(train, val, K, F, seed, name, config, epochs=None, patience=None,
             for start in range(0, n_val, batch):
                 idx = slice(start, min(start + batch, n_val))
                 edge = val["edge_index"][:, idx].to(device)
-                z = encoder(*means, edge, val["edge_attr"][idx].to(device).float())
+                z = encoder(*means, edge, val["edge_attr"][idx].to(device).float(), degrees)
                 predictions.append(head(z).argmax(1).cpu())
         val_f1 = float(f1_score(val["y"].numpy(), torch.cat(predictions).numpy(), average="macro",
                                 labels=list(range(K)), zero_division=0))
@@ -169,6 +170,7 @@ def load_model(dataset, encoder, seed, metadata, root=ROOT, device="cpu"):
     head = Head(metadata["K"], model).to(device)
     net.load_state_dict(checkpoint["encoder"], strict=True)
     head.load_state_dict(checkpoint["head"], strict=True)
+    net.drop_seed = seed
     net.eval()
     head.eval()
     return net, head, checkpoint

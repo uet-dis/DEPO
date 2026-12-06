@@ -14,9 +14,11 @@ from dipe.analysis import analyze_seed, sensitivity_points, summarize_analysis
 from dipe.classifier import class_probabilities, classify, fit_classifier, fit_extra_trees, load_classifier, \
     save_classifier
 from dipe.config import DATASETS, ROOT, dataset_name, default_device, load_config
-from dipe.encoder import ENCODERS, Encoder, embed, leave_one_out_mean, training_profiles
+from dipe.encoder import ENCODERS, VARIANTS, Encoder, embed, leave_one_out_mean, profile_key, split_name, \
+    training_profiles
 from dipe.evaluation import HEADLINE, evaluate_seed, evaluation_state, print_table, summarize_evaluation
-from dipe.openset_data import download_dataset, host_split, load_data, multilabel_rows, prepare
+from dipe.openset_data import download_dataset, drop_conflicts, host_split, load_data, multilabel_rows, prepare, \
+    sample_classes, split
 from dipe.rejector import THRESHOLD_RULES, calibrate, decide, fit_bank, knn_distance, logit_ood_scores, sample_bank
 from dipe.training import download_models, model_config, same_settings, set_seed, train_pair, train_seed
 
@@ -51,6 +53,58 @@ def selftest():
         encoder, head, info = train_pair(graph, graph, 2, F, 1, "dipe", config, epochs=2, patience=1)
         assert info["stop_epoch"] == 2
         Encoder(F, "dipe", config["model"]).load_state_dict(encoder.state_dict(), strict=True)
+        # profile-dropout: DIPE's layers; queries keep their profiles; a draw of 0.05 drops the source profile,
+        # 0.1 the destination, 0.19 both, 0.5 none; the training-flow draw is fixed by the seed.
+        drop = Encoder(F, "profile-dropout", config["model"])
+        drop.load_state_dict(encoder.state_dict(), strict=True)
+        drop.eval()
+        context = training_profiles(graph)
+        assert np.array_equal(embed(drop, graph, context, 8192), embed(encoder, graph, context, 8192))
+        means, degrees = context
+        x = graph["edge_attr"]
+        with torch.no_grad():
+            src = leave_one_out_mean(means[1], degrees[1], edge[0], x)
+            dst = leave_one_out_mean(means[0], degrees[0], edge[1], x)
+            src[[0, 2]], dst[[1, 2]] = 0., 0.
+            expected = drop.fc_edge(torch.cat([drop.relu(drop.fc_out(src)), x, drop.relu(drop.fc_in(dst))], 1))
+            got = drop(*means, edge, x, degrees, True, torch.tensor([.05, .1, .19, .5, .5, .5]))
+            torch.testing.assert_close(got, expected)
+        drop.drop_seed = 7                      # the same draw per flow whatever the batches
+        np.testing.assert_allclose(embed(drop, graph, context, 8192, self_exclusion=True),
+                                   embed(drop, graph, context, 2, self_exclusion=True), rtol=1e-5, atol=1e-6)
+        drop.drop_seed = None
+        assert np.array_equal(embed(drop, graph, context, 8192, self_exclusion=True),
+                              embed(encoder, graph, context, 8192, self_exclusion=True))
+        # +std+deg: per flow, [mean, std] of the other out-flows of its source (in-flows of its destination) and
+        # log(1 + their number) / log(1 + the largest count); queries use every training flow.
+        rich = Encoder(F, "dipe+std+deg", config["model"]).eval()
+        rich_context = training_profiles(graph, squares=True)
+        out_deg, in_deg = (np.bincount(edge[0].numpy(), minlength=4), np.bincount(edge[1].numpy(), minlength=4))
+        scale = np.log1p(max(out_deg.max(), in_deg.max()))
+        xs = graph["edge_attr"].double().numpy()
+
+        def role(rows):
+            if not len(rows):
+                return np.zeros(2 * F + 1)
+            return np.r_[xs[rows].mean(0), xs[rows].std(0), np.log1p(len(rows)) / scale]
+
+        for loo in (True, False):
+            with torch.no_grad():
+                means, degrees = rich_context
+                src = edge[0]
+                own = torch.cat([graph["edge_attr"], graph["edge_attr"] ** 2], 1)
+                count = 1 if loo else 0
+                p_src = leave_one_out_mean(means[1], degrees[1], src, own, 1) if loo else means[1][src]
+                got = rich.statistics(p_src, degrees[1][src], count, torch.tensor(float(scale)))
+            for i in range(6):
+                rows = [j for j in range(6) if edge[0, j] == edge[0, i] and (j != i or not loo)]
+                np.testing.assert_allclose(got[i].numpy(), role(rows), atol=3e-3)   # float32 E[x^2] - E[x]^2
+        assert embed(rich, graph, rich_context, 8192, self_exclusion=True).shape == (6, 64)
+        try:
+            split_name("flow-only+std")
+            raise AssertionError("flow-only+std accepted")
+        except ValueError:
+            pass
 
     # Configs and partitions: a partition replaces data settings of its dataset only.
     for name in DATASETS:
@@ -70,6 +124,26 @@ def selftest():
                             Attack=["A", "B", "A", "A", "A", "Benign", "B", "A", "Benign"], row_id=np.arange(9)))
     assert np.flatnonzero(multilabel_rows(raw)).tolist() == [0, 1, 6, 7, 8]
     assert not multilabel_rows(raw.iloc[2:6].reset_index(drop=True)).any()
+    assert drop_conflicts(raw).row_id.tolist() == [2, 3, 4, 5]
+
+    # Per-class sample: the same share of every class, in file order, the same rows for the same seed.
+    toy = pd.DataFrame(dict(Attack=np.repeat(["Benign", "A", "B"], [100, 40, 8]), row_id=np.arange(148)))
+    picked = sample_classes(toy, .25, 42)
+    assert picked.Attack.value_counts().to_dict() == {"Benign": 25, "A": 10, "B": 2}
+    assert picked.row_id.is_monotonic_increasing and picked.equals(sample_classes(toy, .25, 42))
+
+    # Conflicts are removed from the training part only: one record under the known labels A and Benign (50 copies)
+    # leaves training, while its copies in validation and test stay.
+    rng = np.random.default_rng(1)
+    n = 1000
+    raw = pd.DataFrame(dict(IPV4_SRC_ADDR=["s"] * n, IPV4_DST_ADDR=["d"] * n, L4_SRC_PORT=rng.permutation(n) + 1,
+                            Attack=rng.choice(["Benign", "A", "B"], n), row_id=np.arange(n)))
+    raw.loc[:49, "L4_SRC_PORT"], raw.loc[:49, "Attack"] = 0, ["A", "Benign"] * 25
+    parts = split(raw, dict(dataset="toy", data=dict(held_out=["B"]), split=config["split"]))
+    assert not (parts["train"].L4_SRC_PORT == 0).any() and not multilabel_rows(parts["train"]).any()
+    assert sum(int((parts[p].L4_SRC_PORT == 0).sum()) for p in ("val", "test_known")) > 0
+    assert len(parts["train"]) == int(.8 * int((raw.Attack != "B").sum())) - (50 - sum(
+        int((parts[p].L4_SRC_PORT == 0).sum()) for p in ("val", "test_known")))
 
     # Host split: the hosts of train, validation and test are disjoint; held-out flows only in the test part.
     rng = np.random.default_rng(0)
@@ -164,9 +238,11 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     encoders = list(ENCODERS) if "all" in args.encoder else args.encoder
-    unknown = set(encoders) - set(ENCODERS)
-    if unknown:
-        parser.error(f"unknown encoder(s) {sorted(unknown)}; choose from {', '.join(ENCODERS)} or 'all'")
+    for encoder in encoders:
+        try:
+            split_name(encoder)
+        except ValueError as error:
+            parser.error(str(error))
     if args.step == "download":
         for name in datasets:
             download_dataset(name, args.root)
@@ -195,10 +271,10 @@ def main():
         seeds = args.seeds or load_config(name)["training"]["seeds"]
         contexts = {}
         for encoder in encoders:
-            undirected = encoder.startswith("undirected")
-            if undirected not in contexts:
-                contexts[undirected] = training_profiles(data[0]["train"], device, undirected)
-            context = contexts[undirected]
+            key = profile_key(encoder)
+            if key not in contexts:
+                contexts[key] = training_profiles(data[0]["train"], device, *key)
+            context = contexts[key]
             done = []
             for seed in seeds:
                 if args.step == "train":

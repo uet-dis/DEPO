@@ -31,7 +31,7 @@ model:
   head_dropout: 0.2
 
 training:
-  seeds: [1, 2, 3, 41, 42, 43]
+  seeds: [1, 2, 3, 41, 42]
   epochs: 400
   patience: 250               # stop after this many epochs without a better selection macro-F1
   min_epochs: 5

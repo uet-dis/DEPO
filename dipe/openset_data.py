@@ -1,6 +1,6 @@
-# Open-set data: download, raw flows (records under more than one label removed), open-set split (held-out
-# classes in the test set only; or the host split), validation halves, scaling fitted on Benign training flows,
-# and the IP graph. `python main.py download|prepare`.
+# Open-set data: download, raw flows (a per-class sample of the two largest datasets), open-set split (held-out
+# classes in the test set only; or the host split; records under more than one label removed from the training part
+# only), validation halves, scaling fitted on Benign training flows, and the IP graph. `python main.py download|prepare`.
 import json
 import time
 import urllib.request
@@ -157,10 +157,27 @@ def load_raw(dataset, root=ROOT):
     if len(raw) != data["rows"]:
         raise ValueError(f"{name}: expected {data['rows']:,} flows after cleaning, got {len(raw):,}; "
                          f"check that data/raw holds the official release")
-    multi = multilabel_rows(raw)
+    if data.get("fraction"):
+        raw = sample_classes(raw, data["fraction"], config["split"]["seed"])
+        print(f"{name}: kept a {data['fraction']:g} random sample of every class, {len(raw):,} flows")
+    return raw
+
+
+def sample_classes(raw, fraction, seed):
+    # The same share of every class, drawn at random inside the class, kept in file order (row ids).
+    if not 0 < fraction < 1:
+        raise ValueError("fraction must lie in (0, 1)")
+    sample = raw.groupby(raw.Attack.astype(str), sort=True).sample(frac=fraction, random_state=seed)
+    return sample.sort_values("row_id").copy()
+
+
+def drop_conflicts(train, name=""):
+    # Training records (both addresses and every flow attribute) seen under more than one label inside the training
+    # part are removed from it; only training labels are read. Validation and test flows are kept as they are.
+    multi = multilabel_rows(train)
     if multi.any():
-        print(f"{name}: removed {multi.sum():,} flows whose record also appears under another label")
-    return raw[~multi].copy()
+        print(f"{name}: removed {multi.sum():,} training flows whose record also appears under another training label")
+    return train[~multi].copy()
 
 
 def multilabel_rows(raw):
@@ -201,6 +218,7 @@ def split(raw, config):
                                    stratify=known.Attack.astype(str), shuffle=True)
     val, test = train_test_split(rest, train_size=cfg["validation"] / (cfg["validation"] + cfg["test"]),
                                  random_state=cfg["seed"], stratify=rest.Attack.astype(str), shuffle=True)
+    train = drop_conflicts(train, config.get("dataset", ""))
     parts = dict(train=train, val=val, test_known=test, test_unknown=unknown)
     return {name: part.reset_index(drop=True) for name, part in parts.items()}
 
@@ -216,8 +234,8 @@ def host_split(raw, config):
     s, d = part[hosts.get_indexer(src)], part[hosts.get_indexer(dst)]
     held = raw.Attack.astype(str).isin(config["data"]["held_out"]).to_numpy()
     pick = lambda mask: raw[(s == d) & mask].reset_index(drop=True)
-    return dict(train=pick(~held & (s == 0)), val=pick(~held & (s == 1)), test_known=pick(~held & (s == 2)),
-                test_unknown=pick(held & (s == 2)))
+    return dict(train=drop_conflicts(pick(~held & (s == 0)), config.get("dataset", "")).reset_index(drop=True),
+                val=pick(~held & (s == 1)), test_known=pick(~held & (s == 2)), test_unknown=pick(held & (s == 2)))
 
 
 def validation_halves(parts, config):
@@ -318,6 +336,7 @@ def prepare(dataset, root=ROOT, force=False):
     features = feature_columns(raw)
     graphs, metadata = build_graphs(parts, fit_scaler(parts["train"], features), features,
                                     config["split"]["clip"])
+    metadata["raw_rows"] = len(raw)          # flows before the split (after the per-class sample, if any)
     save_data(name, graphs, metadata, root)
     print(f"{name}: prepared {len(raw):,} flows, {metadata['num_nodes']:,} nodes, "
           f"K={metadata['K']}, F={metadata['F']} ({time.perf_counter() - started:.0f} s)")

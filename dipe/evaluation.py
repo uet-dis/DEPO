@@ -104,7 +104,7 @@ def evaluation_state(dataset, encoder, seed, root=ROOT, device=None, data=None, 
     graphs, metadata = data or load_data(dataset, root)
     net, head, checkpoint = load_model(dataset, encoder, seed, metadata, root, device)
     if context is None:
-        context = training_profiles(graphs["train"], device, net.undirected)
+        context = training_profiles(graphs["train"], device, net.undirected, net.squares)
     batch = config["training"]["batch_size"]
     z = {n: embed(net, graphs[n], context, batch, device) for n in EVAL_SPLITS}
     # The extra-trees label of an accepted flow; the head logits serve MSP and energy only.

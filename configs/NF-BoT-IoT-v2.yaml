@@ -7,6 +7,7 @@ data:
   reader: plain
   rows: 37763497              # flows of the official file after cleaning and removing `drop`
   drop: []
+  fraction: 0.1               # per-class random sample of the cleaned file (the split follows)
   held_out: [Reconnaissance, Theft]
 
 partitions:                   # other held-out class sets (--partition P1 ... P5), drawn from class counts
@@ -16,7 +17,8 @@ partitions:                   # other held-out class sets (--partition P1 ... P5
   P4: {held_out: [DDoS, DoS]}
   P5: {held_out: [DoS, Reconnaissance]}
   # hosts (IP addresses) drawn into train / validation / test as split;
-  host: {host_seed: 1096}     # a flow is kept when both endpoints fall in one part (--partition host)
+  host: {host_seed: 1096, fraction: null}   # a flow is kept when both endpoints fall in one part (--partition host);
+                              # the whole file: a sample loses hosts, which changes the draw
 
 split:
   seed: 42
@@ -33,7 +35,7 @@ model:
   head_dropout: 0.2
 
 training:
-  seeds: [1, 2, 3, 41, 42, 43]
+  seeds: [1, 2, 3, 41, 42]
   epochs: 200
   patience: 30                # stop after this many epochs without a better selection macro-F1
   min_epochs: 5

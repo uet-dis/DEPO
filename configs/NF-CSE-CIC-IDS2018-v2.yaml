@@ -7,6 +7,7 @@ data:
   reader: chunked
   rows: 18893708              # flows of the official file after cleaning and removing `drop`
   drop: []
+  fraction: 0.2               # per-class random sample of the cleaned file (the split follows); as GraphIDS
   held_out: [DDOS attack-LOIC-UDP, DoS attacks-SlowHTTPTest, FTP-BruteForce]
 
 partitions:                   # other held-out class sets (--partition P1 ... P5), drawn from class counts
@@ -31,7 +32,7 @@ model:
   head_dropout: 0.2
 
 training:
-  seeds: [1, 2, 3, 41, 42, 43]
+  seeds: [1, 2, 3, 41, 42]
   epochs: 200
   patience: 30                # stop after this many epochs without a better selection macro-F1
   min_epochs: 5

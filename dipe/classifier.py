@@ -99,7 +99,8 @@ def fit_classifier(dataset, encoder, seed, root=ROOT, device="cpu", data=None, c
         if read_json(info_path(path)).get("encoder") == fingerprint:
             return path
         print(f"{config['dataset']} {encoder} seed {seed}: saved trees fitted on another encoder, refitting", flush=True)
-    context = context if context is not None else training_profiles(graphs["train"], device, net.undirected)
+    context = context if context is not None else training_profiles(graphs["train"], device, net.undirected,
+                                                                     net.squares)
     batch = config["training"]["batch_size"]
     z = embed(net, graphs["train"], context, batch, device, None, net.leave_one_out)
     print(f"{config['dataset']} {encoder} seed {seed}: fitting the extra-trees label on {len(z):,} training flows "

@@ -106,7 +106,8 @@ python main.py evaluate --dataset all
 
 ## Pretrained models
 
-`python main.py download --models` downloads the pretrained encoders into `checkpoints/`. Alternatively,
+`python main.py download --models` downloads the pretrained DIPE encoders of the paper (five seeds per dataset)
+into `checkpoints/`; the ablation encoders below are trained from scratch. Alternatively,
 download `models.zip` from the [release page](https://github.com/uet-dis/DIPE/releases/latest) and unzip it
 in the repository folder. The pretrained models need the prepared datasets: run `download` and `prepare` as
 above; `train` then keeps each pretrained encoder and only fits its extra-trees classifier:
