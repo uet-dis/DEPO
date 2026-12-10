@@ -169,3 +169,5 @@ python -m dipe.benchmark --dataset NF-UNSW-NB15-v2 --seed 1 --device cpu --n 100
 ```
 
 The fallback is an experimental variant, not the main DEPO model: route to flow-only when either required profile is absent; calibrate each route on known calibration data (pooled model-specific threshold if fewer than 100 rows). Report route coverage and FRRs; do not promote the variant based on test metrics. Centered scores are used for the pooled ranking metrics and should not be interpreted as calibrated probabilities. The benchmark reports prepared-input-to-label timing and tests batch/permutation agreement. It does not reproduce the manuscript's raw-to-label timings or measure memory; those measurements still require a hardware-specific script and original artifacts.
+
+CPU CI includes a synthetic integration test covering model fitting, evaluation, the raw baseline, support-aware fallback, and standalone inference after removal of test tensors. The prepared-flow benchmark also compares cached and uncached encodings with a common bank and threshold. These are implementation checks, not evidence of detection performance on the four benchmark datasets.

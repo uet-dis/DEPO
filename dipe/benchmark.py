@@ -11,8 +11,12 @@ import numpy as np
 import torch
 
 from .config import ROOT, default_device, load_config, write_json
+from .classifier import classify
+from .encoder import training_profiles
 from .inference import FrozenDEPO
 from .openset_data import load_data
+from .rejector import knn_distance
+from .training import load_model
 
 
 def quantiles(values):
@@ -56,6 +60,25 @@ def benchmark(dataset, seed, root=ROOT, device=None, n=1000, batch_size=256, rep
         single_labels.append(a[0]); single_scores.append(b[0])
     err=np.abs(score-np.asarray(single_scores))
     flips=pred!=np.asarray(single_labels)
+    # Isolate cache arithmetic: compare both encoders with the same fixed bank and threshold.
+    net, _, _ = load_model(dataset, "dipe", seed, meta, root, device)
+    context = training_profiles(graphs["train"], device)
+    emb_error, score_error, cache_flips, reject_flips = [], [], [], []
+    with torch.no_grad():
+        for start in range(0,N,batch_size):
+            sl = slice(start,start+batch_size)
+            e = torch.as_tensor(edge[:,sl],device=device)
+            v = torch.as_tensor(x[sl],device=device)
+            full = net(*context[0], e, v, context[1], False).cpu().numpy()
+            cached = state.cache.encode(e[0],e[1],v).cpu().numpy()
+            a = knn_distance(state.bank,full,(state.k,))[:,0]
+            b = knn_distance(state.bank,cached,(state.k,))[:,0]
+            y1 = np.where(a>state.tau,len(state.classes),classify(state.classifier,full))
+            y2 = np.where(b>state.tau,len(state.classes),classify(state.classifier,cached))
+            emb_error.extend(np.max(np.abs(full-cached),axis=1))
+            score_error.extend(np.abs(a-b))
+            cache_flips.extend(y1!=y2)
+            reject_flips.extend((a>state.tau)!=(b>state.tau))
     batch_probe=order[:min(batch_size,N)]
     times=[]
     for _ in range(repeats):
@@ -70,7 +93,11 @@ def benchmark(dataset, seed, root=ROOT, device=None, n=1000, batch_size=256, rep
                 single_batch_label_agreement=float((~flips).mean()),single_batch_max_score_error=float(err.max()),
                 permuted_label_agreement=float((pred==pp[inv]).mean()),
                 permuted_max_score_error=float(np.max(np.abs(score-ss[inv]))),
-                flips=int(flips.sum()),flips_near_threshold=int((flips & (np.abs(score-state.tau)<=err+1e-8)).sum()))
+                flips=int(flips.sum()),flips_near_threshold=int((flips & (np.abs(score-state.tau)<=err+1e-8)).sum()),
+                cached_uncached_max_embedding_error=float(np.max(emb_error)),
+                cached_uncached_max_score_error=float(np.max(score_error)),
+                cached_uncached_label_agreement=float(1-np.mean(cache_flips)),
+                cached_uncached_rejection_flips=int(np.sum(reject_flips)))
     path=Path(root)/"outputs"/config["dataset"]/"dipe"/"benchmark"/f"seed_{seed}-{str(device).replace(':','_')}.json"
     write_json(path,result)
     print(path)

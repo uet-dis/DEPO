@@ -11,7 +11,7 @@ import numpy as np
 
 from .classifier import classify, fit_extra_trees
 from .config import ROOT, default_device, load_config, write_json
-from .encoder import training_profiles
+import torch
 from .evaluation import EVAL_SPLITS, build_bank, evaluation_state, metrics
 from .openset_data import load_data
 from .rejector import calibrate, decide, fit_bank, knn_distance, sample_bank
@@ -40,7 +40,9 @@ def encoded_outputs(dataset, encoder, seed, root, device, data, settings):
 
 def coverage_routes(graphs):
     train = graphs["train"]
-    deg_in, deg_out = training_profiles(train, "cpu")[1]
+    src, dst = train["edge_index"]
+    deg_in = torch.bincount(dst, minlength=train["num_nodes"])
+    deg_out = torch.bincount(src, minlength=train["num_nodes"])
     result = {}
     for name in EVAL_SPLITS:
         src, dst = graphs[name]["edge_index"]
