@@ -1,6 +1,6 @@
 # DEPO: Directional Endpoint Profiling for Query-Independent Open-Set Network Intrusion Detection
 
-This repository provides the official code and pretrained models for our paper.
+This repository provides the reference implementation for our paper.
 
 DEPO classifies each network flow into one of the known classes or rejects it as Unknown. It encodes a flow
 together with the outgoing profile of its source and the incoming profile of its destination, both computed
@@ -110,7 +110,7 @@ The internal encoder name remains `dipe`. Schema v2 uses a training-only IP map 
 
 ## Independent inference
 
-After preparation and training, instantiate `FrozenDEPO.from_dataset(name, seed=1)` from `dipe.inference`. It loads only the training and calibration tensors, constructs the exact reference index and freezes a training-only IP map and projected profile cache. Call `predict_one(src, dst, features)` or `predict_batch(srcs, dsts, features)` with raw feature values in the saved feature order. The result contains numeric labels (K means Unknown) and rejection scores. Never supply raw IPs as numerical features. For GPU FAISS use a separate instance per worker or serialize calls. The API supports the main mean-profile encoder and global threshold only; it is not a network collector. Benchmark and verify agreement near the threshold before deployment.
+After preparation and training, instantiate `FrozenDEPO.from_dataset(name, seed=1)` from `dipe.inference`. It loads the training, selection (for fingerprint verification), and calibration tensors, never the test tensors, constructs the exact reference index and freezes a training-only IP map and projected profile cache. Call `predict_one(src, dst, features)` or `predict_batch(srcs, dsts, features)` with raw feature values in the saved feature order. The result contains numeric labels (K means Unknown) and rejection scores. Never supply raw IPs as numerical features. For GPU FAISS use a separate instance per worker or serialize calls. The API supports the main mean-profile encoder and global threshold only; it is not a network collector. Benchmark and verify agreement near the threshold before deployment.
 
 ## Ablation and sensitivity
 
@@ -135,6 +135,14 @@ python main.py evaluate --dataset NF-BoT-IoT-v2   --partition host
 
 `all` can be replaced by one dataset name. Settings are in `configs/<dataset>.yaml`; `python main.py --help`
 lists the command-line options. Results are written to `outputs/`.
+
+## Audit directional support and LOEO
+
+```bash
+python -m dipe.audit --dataset NF-UNSW-NB15-v2 --seed 1 --device cpu
+```
+
+The audit samples training probes across minimum directional-support bins, excludes them from the reference bank, recalibrates on known validation flows, and holds the encoder/bank/threshold fixed. It reports role asymmetry, profile and embedding perturbations, rejection-score bounds, certified margins, observed rejection flips, and cache agreement. This is a diagnostic, not a new model or a held-out performance estimate. Audit JSON is saved under `outputs/<dataset>/dipe/audit/`. Run on all four datasets and all five seeds for the paper.
 
 ## Citation
 

@@ -4,7 +4,9 @@ import pandas as pd
 import torch
 
 from dipe.encoder import Encoder, training_profiles
-from dipe.inference import FrozenDirectionalEncoder
+from dipe.inference import FrozenDirectionalEncoder, FrozenDEPO
+from dipe.classifier import fit_extra_trees
+from dipe.audit import score_bound, summarize_bin
 from dipe.openset_data import build_graphs, fit_scaler
 from dipe.rejector import calibrate, decide, fit_bank, knn_distance
 
@@ -40,6 +42,40 @@ class TestDEPO(unittest.TestCase):
         np.testing.assert_allclose(r[0], knn_distance(bank, z[:1].numpy())[0, 0], atol=1e-5)
         with self.assertRaises(ValueError):
             knn_distance(bank, z.numpy(), (3,))
+
+    def test_standalone_prediction(self):
+        net = Encoder(2, "dipe", {"embedding_dim": 4}).eval()
+        mean_in = torch.tensor([[1., 2.], [0., 0.]])
+        mean_out = torch.tensor([[2., 1.], [0., 0.]])
+        cache = FrozenDirectionalEncoder(net, ((mean_in, mean_out), None))
+        meta = dict(node_map={"a": 0}, unseen_node=1, features=["x", "y"],
+                    scaler={"min": [0., 0.], "range": [1., 1.]}, clip=[-10., 10.],
+                    classes=["Benign", "Attack"])
+        src, dst = [0, 1, 0, 1], [0, 0, 1, 1]
+        x = np.array([[1., 1.], [1., 2.], [3., 1.], [4., 4.]], np.float32)
+        z = cache.encode(src, dst, x).numpy()
+        forest = fit_extra_trees(z, [0, 0, 1, 1], 2, 1)
+        bank = fit_bank(z, "cpu")
+        state = FrozenDEPO(cache, meta, forest, bank, 1, 2.)
+        names = ["a", "new", "a", "another"]
+        dest = ["a", "a", "newer", "other"]
+        labels, scores = state.predict_batch(names, dest, x)
+        for i in range(len(x)):
+            label, score = state.predict_one(names[i], dest[i], x[i])
+            self.assertEqual(label, labels[i])
+            self.assertAlmostEqual(score, scores[i], places=3)
+        self.assertEqual(state.node_map, {"a": 0})
+        rejected = FrozenDEPO(cache, meta, forest, bank, 1, -1.)
+        self.assertEqual(rejected.predict_one("never-seen", "a", x[0])[0], 2)
+
+    def test_score_bound(self):
+        z = np.array([[1., 0.], [0., 0.]])
+        other = np.array([[1., .1], [0., 0.]])
+        d = np.linalg.norm(z-other, axis=1)
+        b = score_bound(z, other, d)
+        self.assertGreaterEqual(b[0], .1)
+        self.assertEqual(b[1], 0.)
+        self.assertEqual(summarize_bin(np.array([True, False]), delta=d)["n"], 1)
 
     def test_calibrate_predicted_groups(self):
         labels = np.repeat([0, 1], 100)
