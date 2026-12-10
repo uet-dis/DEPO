@@ -64,7 +64,7 @@ def analyze_seed(dataset, encoder, seed, root=ROOT, state=None, data=None, conte
     base = dict(dataset=dataset_name(dataset), encoder=encoder, seed=seed)
     sweep, composition = [], []
     for size, indices in banks.items():
-        backend = "gpu" if torch.cuda.is_available() else None
+        backend = "cpu" if str(state["device"]) == "cpu" else None
         bank = fit_bank(z_union[np.searchsorted(union, indices)], backend)
         columns = {n: knn_distance(bank, z, ks) for n, z in state["z"].items()}
         composition += [dict(base, bank_requested=size, bank_actual=len(indices),

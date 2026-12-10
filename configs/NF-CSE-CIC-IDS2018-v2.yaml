@@ -16,6 +16,7 @@ partitions:                   # other held-out class sets (--partition P1 ... P5
   P3: {held_out: [Brute Force -XSS, SQL Injection, SSH-Bruteforce]}
   P4: {held_out: [Brute Force -XSS, DoS attacks-Slowloris, SQL Injection]}
   P5: {held_out: [Brute Force -XSS, FTP-BruteForce, SQL Injection]}
+  duplicate: {protocol: duplicate}
 
 split:
   seed: 42

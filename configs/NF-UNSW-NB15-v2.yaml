@@ -15,6 +15,7 @@ partitions:                   # other held-out class sets (--partition P1 ... P5
   P3: {held_out: [Exploits, Fuzzers, Worms]}
   P4: {held_out: [DoS, Exploits, Worms]}
   P5: {held_out: [Generic, Reconnaissance, Worms]}
+  duplicate: {protocol: duplicate}
 
 split:
   seed: 42

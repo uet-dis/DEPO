@@ -16,7 +16,7 @@ from sklearn.model_selection import train_test_split
 from .config import ROOT, dataset_name, load_config, read_json, write_json
 
 UQ_API = "https://api.rdm.uq.edu.au/datasets/{}/download"
-NON_FEATURES = {"IPV4_SRC_ADDR", "IPV4_DST_ADDR", "Label", "Attack", "Label_15class", "row_id"}
+NON_FEATURES = {"IPV4_SRC_ADDR", "IPV4_DST_ADDR", "Label", "Attack", "Label_15class", "row_id", "Timestamp"}
 SPLITS = ("train", "val_sel", "val_thr", "test_known", "test_unknown")
 
 
@@ -81,7 +81,7 @@ def cicids2017_csvs(raw):
     return files
 
 
-def read_cicids2017(raw):
+def read_cicids2017(raw, retain_timestamp=False):
     parts = []
     archives = sorted(raw.rglob("GeneratedLabelledFlows.zip"))
     if archives:
@@ -99,13 +99,17 @@ def read_cicids2017(raw):
     raw = pd.concat(parts, ignore_index=True)
     raw = raw.rename(columns={"Source IP": "IPV4_SRC_ADDR", "Destination IP": "IPV4_DST_ADDR",
                               "Label": "Attack"})
-    raw = raw.drop(columns=[c for c in ("Flow ID", "Timestamp") if c in raw.columns])
+    raw = raw.drop(columns=[c for c in (("Flow ID",) if retain_timestamp else ("Flow ID", "Timestamp")) if c in raw.columns])
     raw = raw[~(raw.IPV4_SRC_ADDR.isna() | raw.IPV4_DST_ADDR.isna())].copy()
     labels = raw.Attack.astype(str).str.replace("\x96", "-", regex=False)
     labels = labels.str.replace(r"\s+", " ", regex=True).str.strip()
     raw["Attack"] = labels.replace({"BENIGN": "Benign"})
     raw["Label"] = (raw.Attack != "Benign").astype(np.int64)
     identifiers = ["IPV4_SRC_ADDR", "IPV4_DST_ADDR", "Attack", "Label"]
+    if retain_timestamp:
+        if "Timestamp" not in raw:
+            raise ValueError("Temporal protocol requires original CIC timestamps")
+        identifiers.append("Timestamp")
     features = [c for c in raw.columns if c not in identifiers]
     raw[features] = raw[features].apply(pd.to_numeric, errors="coerce")
     raw[features] = raw[features].replace([np.inf, -np.inf], np.nan)
@@ -117,11 +121,12 @@ def load_raw(dataset, root=ROOT):
     name, data = config["dataset"], config["data"]
     raw_dir = Path(root) / "data" / "raw"
     if data["reader"] == "cicids2017":
-        interim = Path(root) / "data" / "interim" / "CICIDS2017.csv"
+        temporal = data.get("protocol") == "temporal"
+        interim = Path(root) / "data" / "interim" / ("CICIDS2017-temporal.csv" if temporal else "CICIDS2017.csv")
         if not interim.exists():
             interim.parent.mkdir(parents=True, exist_ok=True)
             # Preserve the paper run's CSV round-trip so float parsing matches its prepared data.
-            read_cicids2017(raw_dir).to_csv(interim, index=False, encoding="utf-8")
+            read_cicids2017(raw_dir, retain_timestamp=temporal).to_csv(interim, index=False, encoding="utf-8")
         raw = pd.read_csv(interim, low_memory=False, encoding="utf-8")
     else:
         def read(source):
@@ -184,7 +189,7 @@ def drop_conflicts(train, name=""):
 def multilabel_rows(raw):
     # Rows whose record (both addresses and every flow attribute) appears under more than one label; every copy
     # goes. Records are grouped by a 64-bit row hash, and the exact column values confirm each candidate.
-    columns = [c for c in raw.columns if c not in ("Label", "Attack", "Label_15class", "row_id")]
+    columns = [c for c in raw.columns if c not in ("Label", "Attack", "Label_15class", "row_id", "Timestamp")]
     label = pd.factorize(raw.Attack.astype(str))[0]
     key = np.concatenate([pd.util.hash_pandas_object(raw.iloc[i:i + 2_000_000][columns], index=False).to_numpy()
                           for i in range(0, len(raw), 2_000_000)])
@@ -323,7 +328,7 @@ def fit_fingerprint(graphs, metadata):
         for key in ("edge_index", "edge_attr", "y", "row_id"):
             a = graphs[split_name][key].cpu().contiguous().numpy()
             digest.update(f"{split_name}:{key}:{a.dtype}:{a.shape}".encode())
-            digest.update(a.tobytes())
+            digest.update(memoryview(a).cast("B"))
     return digest.hexdigest()
 
 
@@ -350,10 +355,18 @@ def prepare(dataset, root=ROOT, force=False):
         return load_data(name, root)
     started = time.perf_counter()
     raw = load_raw(name, root)
-    parts = validation_halves(split(raw, config), config)
     features = feature_columns(raw)
+    protocol = config["data"].get("protocol", "primary")
+    if protocol in ("duplicate", "temporal"):
+        from .protocols import grouped_split, temporal_split
+        parts = (grouped_split(raw, config, features) if protocol == "duplicate" else temporal_split(raw, config))
+    elif protocol == "primary":
+        parts = validation_halves(split(raw, config), config)
+    else:
+        raise ValueError(f"Unknown split protocol: {protocol}")
     graphs, metadata = build_graphs(parts, fit_scaler(parts["train"], features), features,
                                     config["split"]["clip"])
+    metadata["protocol"] = protocol
     metadata["raw_rows"] = len(raw)          # flows before the split (after the per-class sample, if any)
     save_data(name, graphs, metadata, root)
     print(f"{name}: prepared {len(raw):,} flows, {metadata['num_nodes']:,} nodes, "

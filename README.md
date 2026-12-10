@@ -147,3 +147,14 @@ The audit samples training probes across minimum directional-support bins, exclu
 ## Citation
 
 The citation will be added on publication.
+
+## Additional protocol checks
+
+Run `python -m dipe.verify --dataset NF-UNSW-NB15-v2` after preparation; the report records split row/feature digests, coverage, class counts, versions and commit. This is an integrity check, not proof of historical test-independent tuning. The `duplicate` partition assigns feature-identical groups intact across all four known splits; held-out-containing groups go to test. The CIC `temporal` partition retains timestamps for the within-class split only, holds ties together, and excludes timestamps from features/conflict matching. Verify date interpretation against the original capture before using its results. These stricter implementations may differ from the legacy manuscript's protocols; report achieved counts and rerun.
+
+```bash
+python main.py prepare --dataset CICIDS2017 --partition duplicate temporal --force
+python main.py train --dataset CICIDS2017 --partition duplicate temporal --force
+python main.py evaluate --dataset CICIDS2017 --partition duplicate temporal
+python -m dipe.verify --dataset CICIDS2017/temporal
+```

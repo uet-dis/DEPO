@@ -19,6 +19,7 @@ partitions:                   # other held-out class sets (--partition P1 ... P5
   # hosts (IP addresses) drawn into train / validation / test as split;
   host: {host_seed: 1096, fraction: null}   # a flow is kept when both endpoints fall in one part (--partition host);
                               # the whole file: a sample loses hosts, which changes the draw
+  duplicate: {protocol: duplicate}
 
 split:
   seed: 42

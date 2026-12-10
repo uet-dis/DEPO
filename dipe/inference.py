@@ -72,7 +72,8 @@ class FrozenDEPO:
             raise ValueError("FrozenDEPO currently supports global calibration only")
         indices = sample_bank(train["y"].numpy(), settings["bank_size"], seed)
         batch = config["training"]["batch_size"]
-        bank = fit_bank(embed(net, train, context, batch, device, indices, True), backend)
+        bank = fit_bank(embed(net, train, context, batch, device, indices, True),
+                        backend or ("cpu" if str(device) == "cpu" else None))
         distances = []
         for start in range(0, len(cal["y"]), batch):
             edge = cal["edge_index"][:, start:start + batch]
