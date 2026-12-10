@@ -2,9 +2,9 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from dipe.protocols import grouped_split, temporal_split
-from dipe.openset_data import build_graphs, fit_scaler
-from dipe.verify import validate
+from dope.protocols import grouped_split, temporal_split
+from dope.openset_data import build_graphs, fit_scaler
+from dope.verify import validate
 
 
 class ProtocolTests(unittest.TestCase):

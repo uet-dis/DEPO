@@ -58,7 +58,7 @@ def audit(dataset, seed, per_bin=2000, device=None, root=ROOT):
     config = load_config(dataset)
     graphs, metadata = load_data(dataset, root)
     train, cal = graphs["train"], graphs["val_thr"]
-    net, _, _ = load_model(dataset, "dipe", seed, metadata, root, device)
+    net, _, _ = load_model(dataset, "dope", seed, metadata, root, device)
     context = training_profiles(train, device)
     probes, candidates, support = select_probes(train, context, per_bin, seed)
     settings = config["rejection"]
@@ -114,7 +114,7 @@ def audit(dataset, seed, per_bin=2000, device=None, root=ROOT):
     result = dict(dataset=config["dataset"], seed=seed, fit_fingerprint=metadata["fit_fingerprint"],
                   probes=len(probes), bank_actual=len(bank_rows), k=k, alpha=settings["frr"], tau=tau,
                   l_out=ls, l_in=ld, numerical_margin_tolerance=tolerance, bins=rows)
-    path = Path(root) / "outputs" / config["dataset"] / "dipe" / "audit" / f"seed_{seed}.json"
+    path = Path(root) / "outputs" / config["dataset"] / "dope" / "audit" / f"seed_{seed}.json"
     write_json(path, result)
     print(path)
     return result

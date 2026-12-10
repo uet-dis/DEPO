@@ -43,7 +43,7 @@ def analysis_metrics(scores, source, state, frr, rule, ranking):
 
 
 def analyze_seed(dataset, encoder, seed, root=ROOT, state=None, data=None, context=None):
-    # Full DIPE sweeps all bank sizes; the other encoders use the default bank.
+    # Full DOPE sweeps all bank sizes; the other encoders use the default bank.
     state = state or evaluation_state(dataset, encoder, seed, root, data=data, context=context)
     config, metadata, graphs = state["config"], state["metadata"], state["graphs"]
     grid, default_bank = config["analysis"], config["rejection"]["bank_size"]
@@ -51,7 +51,7 @@ def analyze_seed(dataset, encoder, seed, root=ROOT, state=None, data=None, conte
     state["closed_known_macro_f1"] = float(f1_score(known_y, state["predictions"]["test_known"],
                                                     labels=list(range(metadata["K"])), average="macro",
                                                     zero_division=0))
-    sizes = tuple(grid["bank_sizes"]) if encoder == "dipe" else (default_bank,)
+    sizes = tuple(grid["bank_sizes"]) if encoder == "dope" else (default_bank,)
     ks = tuple(grid["k_values"])
     y = graphs["train"]["y"].numpy()
     banks = {size: sample_bank(y, size, seed) for size in sizes}
@@ -174,10 +174,10 @@ def summarize_analysis(dataset, encoder, analyses, root=ROOT):
 
 
 def sensitivity_points(root=ROOT):
-    # The sensitivity points of every full-DIPE analysis of a main split in outputs/.
+    # The sensitivity points of every full-DOPE analysis of a main split in outputs/.
     parts = []
     for name in DATASETS:
-        folder = Path(root) / "outputs" / name / "dipe" / "analysis"
+        folder = Path(root) / "outputs" / name / "dope" / "analysis"
         sweeps = [pd.read_csv(p) for p in sorted(folder.glob("seed_*/sweep.csv"))]
         if sweeps:
             parts.append(select_analysis(pd.concat(sweeps, ignore_index=True), pd.DataFrame(),

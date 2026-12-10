@@ -79,7 +79,7 @@ def run(dataset, seed, method, root=ROOT, device=None):
     if method == "raw":
         scores, preds = raw_outputs(graphs, metadata, seed, settings, "cpu" if str(device) == "cpu" else None)
     elif method == "fallback":
-        ctx = encoded_outputs(dataset, "dipe", seed, root, device, data, settings)
+        ctx = encoded_outputs(dataset, "dope", seed, root, device, data, settings)
         flo = encoded_outputs(dataset, "flow-only", seed, root, device, data, settings)
         routes = coverage_routes(graphs)
         scores, preds, route_info = route_outputs(ctx, flo, routes, settings["frr"])

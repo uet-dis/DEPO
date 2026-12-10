@@ -1,5 +1,5 @@
-# DIPE: directional inductive profile encoding for open-set flow classification.
-# Command line and self-test: `python main.py --help`. The computation lives in dipe/ (config.py, openset_data.py,
+# DOPE implementation of DEPO (Directional Endpoint Profiling).
+# Command line and self-test: `python main.py --help`. The computation lives in dope/ (config.py, openset_data.py,
 # encoder.py, training.py, classifier.py, rejector.py, evaluation.py, analysis.py, figures.py).
 import argparse
 import tempfile
@@ -9,18 +9,18 @@ import numpy as np
 import pandas as pd
 import torch
 
-from dipe import figures
-from dipe.analysis import analyze_seed, sensitivity_points, summarize_analysis
-from dipe.classifier import class_probabilities, classify, fit_classifier, fit_extra_trees, load_classifier, \
+from dope import figures
+from dope.analysis import analyze_seed, sensitivity_points, summarize_analysis
+from dope.classifier import class_probabilities, classify, fit_classifier, fit_extra_trees, load_classifier, \
     save_classifier
-from dipe.config import DATASETS, ROOT, dataset_name, default_device, load_config
-from dipe.encoder import ENCODERS, VARIANTS, Encoder, embed, leave_one_out_mean, profile_key, split_name, \
+from dope.config import DATASETS, ROOT, dataset_name, default_device, load_config
+from dope.encoder import ENCODERS, VARIANTS, Encoder, embed, leave_one_out_mean, profile_key, split_name, \
     training_profiles
-from dipe.evaluation import HEADLINE, evaluate_seed, evaluation_state, print_table, summarize_evaluation
-from dipe.openset_data import download_dataset, drop_conflicts, host_split, load_data, multilabel_rows, prepare, \
+from dope.evaluation import HEADLINE, evaluate_seed, evaluation_state, print_table, summarize_evaluation
+from dope.openset_data import download_dataset, drop_conflicts, host_split, load_data, multilabel_rows, prepare, \
     sample_classes, split
-from dipe.rejector import THRESHOLD_RULES, calibrate, decide, fit_bank, knn_distance, logit_ood_scores, sample_bank
-from dipe.training import download_models, model_config, same_settings, set_seed, train_pair, train_seed
+from dope.rejector import THRESHOLD_RULES, calibrate, decide, fit_bank, knn_distance, logit_ood_scores, sample_bank
+from dope.training import download_models, model_config, same_settings, set_seed, train_pair, train_seed
 
 # Self-test on toy data (no dataset needed)
 
@@ -37,10 +37,10 @@ def selftest():
             context = training_profiles(graph, "cpu", encoder.undirected)
             assert embed(encoder, graph, context, 8192, self_exclusion=encoder.leave_one_out).shape == (6, 64)
             assert list(encoder.state_dict())[-2:] == ["fc_edge.weight", "fc_edge.bias"]
-        # Sharing removes one projection; the matched flow-only encoder has DIPE's parameter count and ignores the
+        # Sharing removes one projection; the matched flow-only encoder has DOPE's parameter count and ignores the
         # graph (other endpoints, same embedding).
         size = lambda name: sum(p.numel() for p in Encoder(F, name, config["model"]).parameters())
-        assert size("flow-only-matched") == size("undirected-separate") == size("dipe") > size("directional-shared")
+        assert size("flow-only-matched") == size("undirected-separate") == size("dope") > size("directional-shared")
         assert size("directional-shared") == size("undirected-shared")
         matched = Encoder(F, "flow-only-matched", config["model"])
         moved = dict(graph, edge_index=edge.flip(0))
@@ -50,10 +50,10 @@ def selftest():
         means, degrees = training_profiles(graph, undirected=True)
         value = leave_one_out_mean(means[0], degrees[0], torch.tensor([0]), graph["edge_attr"][:1], 2)
         torch.testing.assert_close(value, graph["edge_attr"][[1, 5]].mean(0, keepdim=True))
-        encoder, head, info = train_pair(graph, graph, 2, F, 1, "dipe", config, epochs=2, patience=1)
+        encoder, head, info = train_pair(graph, graph, 2, F, 1, "dope", config, epochs=2, patience=1)
         assert info["stop_epoch"] == 2
-        Encoder(F, "dipe", config["model"]).load_state_dict(encoder.state_dict(), strict=True)
-        # profile-dropout: DIPE's layers; queries keep their profiles; a draw of 0.05 drops the source profile,
+        Encoder(F, "dope", config["model"]).load_state_dict(encoder.state_dict(), strict=True)
+        # profile-dropout: DOPE's layers; queries keep their profiles; a draw of 0.05 drops the source profile,
         # 0.1 the destination, 0.19 both, 0.5 none; the training-flow draw is fixed by the seed.
         drop = Encoder(F, "profile-dropout", config["model"])
         drop.load_state_dict(encoder.state_dict(), strict=True)
@@ -77,7 +77,7 @@ def selftest():
                               embed(encoder, graph, context, 8192, self_exclusion=True))
         # +std+deg: per flow, [mean, std] of the other out-flows of its source (in-flows of its destination) and
         # log(1 + their number) / log(1 + the largest count); queries use every training flow.
-        rich = Encoder(F, "dipe+std+deg", config["model"]).eval()
+        rich = Encoder(F, "dope+std+deg", config["model"]).eval()
         rich_context = training_profiles(graph, squares=True)
         out_deg, in_deg = (np.bincount(edge[0].numpy(), minlength=4), np.bincount(edge[1].numpy(), minlength=4))
         scale = np.log1p(max(out_deg.max(), in_deg.max()))
@@ -179,7 +179,7 @@ def selftest():
     reference = model.set_params(n_jobs=1).predict_proba(z).astype(np.float32)
     assert np.array_equal(class_probabilities(model, z), reference)
     assert np.array_equal(class_probabilities(model, z, batch=7), reference)
-    model.dipe_["encoder"] = "a"
+    model.dope_["encoder"] = "a"
     with tempfile.TemporaryDirectory() as tmp:
         save_classifier(model, Path(tmp) / "label.joblib")
         assert (classify(load_classifier(Path(tmp) / "label.joblib", "a"), z) == y).all()
@@ -191,9 +191,9 @@ def selftest():
 
     # A checkpoint keeps matching its config when only the list of seeds changes.
     metadata = dict(F=4, K=3, classes=["a", "b", "c"])
-    stored = model_config(dict(config, training=dict(config["training"], seeds=[1, 2, 3, 42])), "dipe", 1, metadata)
-    assert same_settings(stored, model_config(config, "dipe", 1, metadata))
-    assert not same_settings(stored, model_config(config, "dipe", 1, metadata, epochs=7))
+    stored = model_config(dict(config, training=dict(config["training"], seeds=[1, 2, 3, 42])), "dope", 1, metadata)
+    assert same_settings(stored, model_config(config, "dope", 1, metadata))
+    assert not same_settings(stored, model_config(config, "dope", 1, metadata, epochs=7))
     print(f"Selftest passed: {len(ENCODERS)} encoders x 2 feature sizes, training, configs and partitions, records "
           f"under more than one label, host split, bank sampling, thresholds, MSP/energy, FAISS, extra-trees label, "
           f"checkpoint settings")
@@ -203,7 +203,7 @@ def selftest():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="DIPE pipeline: download -> prepare -> train (or download --models) -> evaluate; "
+        description="DOPE pipeline: download -> prepare -> train (or download --models) -> evaluate; "
                     "analyze is optional. Settings come from configs/<dataset>.yaml; the options "
                     "below override them. See README.md.")
     parser.add_argument("step", choices=("selftest", "download", "prepare", "train", "evaluate", "analyze"))
@@ -211,8 +211,8 @@ def main():
     parser.add_argument("--partition", nargs="+",
                         help="other held-out partitions listed in the config (P1 ... P5, host) or 'all'; "
                              "default: the main split")
-    parser.add_argument("--encoder", nargs="+", default=["dipe"],
-                        help=f"default: dipe; the ablation adds {', '.join(ENCODERS[1:])}; 'all' = all {len(ENCODERS)}")
+    parser.add_argument("--encoder", nargs="+", default=["dope"],
+                        help=f"default: dope; the ablation adds {', '.join(ENCODERS[1:])}; 'all' = all {len(ENCODERS)}")
     parser.add_argument("--seeds", nargs="+", type=int, help="default: the seeds of the config")
     parser.add_argument("--models", action="store_true", help="download: the paper's trained models")
     parser.add_argument("--force", action="store_true", help="prepare/train: replace existing outputs")
@@ -298,7 +298,7 @@ def main():
                                                        for s, i in (("mean", "mean"), ("sd", "std"))})
                 for name, encoder, table in summaries]
         print_table(f"All runs ({', '.join(encoders)}), mean +/- SD over seeds", pd.DataFrame(rows))
-    if args.step == "analyze" and "dipe" in encoders and not args.partition:
+    if args.step == "analyze" and "dope" in encoders and not args.partition:
         points = sensitivity_points(args.root)
         figures.sensitivity(points, Path(args.root) / "outputs" / "figures")
         print(f"\nSensitivity figure ({', '.join(points.dataset.unique())}) saved in outputs/figures/sensitivity.pdf")

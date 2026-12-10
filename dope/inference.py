@@ -1,4 +1,4 @@
-"""Frozen, query-only inference for the main DEPO encoder (internal name dipe)."""
+"""Frozen, query-only inference for the main DEPO encoder (internal name dope)."""
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +17,7 @@ class FrozenDirectionalEncoder:
     """Cache projected profile branches, including the learned bias for missing roles."""
     @torch.no_grad()
     def __init__(self, encoder, context):
-        if encoder.name != "dipe" or encoder.extras or encoder.training:
+        if encoder.name != "dope" or encoder.extras or encoder.training:
             raise ValueError("Expected the main mean-profile encoder in eval mode")
         mean_in, mean_out = context[0]
         width = encoder.n_features
@@ -63,10 +63,10 @@ class FrozenDEPO:
         if fit_fingerprint(graphs, metadata) != metadata.get("fit_fingerprint"):
             raise ValueError("Prepared training/selection data do not match the manifest")
         train, cal = graphs["train"], graphs["val_thr"]
-        net, _, checkpoint = load_model(dataset, "dipe", seed, metadata, root, device)
+        net, _, checkpoint = load_model(dataset, "dope", seed, metadata, root, device)
         context = training_profiles(train, device)
         cache = FrozenDirectionalEncoder(net, context)
-        model = load_classifier(classifier_path(dataset, "dipe", seed, root), encoder_fingerprint(checkpoint))
+        model = load_classifier(classifier_path(dataset, "dope", seed, root), encoder_fingerprint(checkpoint))
         settings = config["rejection"]
         if settings["threshold_rule"] != "global":
             raise ValueError("FrozenDEPO currently supports global calibration only")

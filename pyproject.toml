@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dipe-nids"
+name = "dope-nids"
 version = "0.1.0"
 description = "DEPO: Directional Endpoint Profiling for Query-Independent Open-Set Network Intrusion Detection"
 requires-python = ">=3.12,<3.13"
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [tool.setuptools]
-packages = ["dipe"]
+packages = ["dope"]
 
 # Linux: PyTorch built for CUDA 12.6 (the PyPI wheel of torch 2.11 targets CUDA 13). Windows: PyPI (CPU).
 [tool.uv.sources]

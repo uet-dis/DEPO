@@ -59,8 +59,8 @@ def curve(rows, x_field):
 
 
 def sensitivity(frame, out):
-    # (a) neighbor count, (b) rejection target, (c) bank size; full DIPE only.
-    frame = frame[frame.encoder == "dipe"]
+    # (a) neighbor count, (b) rejection target, (c) bank size; full DOPE only.
+    frame = frame[frame.encoder == "dope"]
     plt.rcParams.update({"font.size": 9, "axes.titlesize": 9, "legend.fontsize": 9, "pdf.fonttype": 42})
     fig, axes = plt.subplots(1, 3, figsize=(7.16, 3.2))
     k_values, frr_values = sorted(frame[frame.panel == "neighbors"].k.unique()), []

@@ -14,7 +14,7 @@ from .config import DATASETS, ROOT, dataset_name, default_device, load_config
 from .encoder import ENCODERS, Encoder, Head, training_profiles
 from .openset_data import fetch, load_data
 
-MODELS_URL = "https://github.com/uet-dis/DIPE/releases/latest/download/models.zip"
+MODELS_URL = "https://github.com/uet-dis/DOPE/releases/latest/download/models.zip"
 
 
 def set_seed(seed):

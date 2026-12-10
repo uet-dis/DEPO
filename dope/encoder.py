@@ -1,14 +1,14 @@
-# The DIPE encoder and the training head, with the encoders of the ablation study.
+# The DOPE encoder and the training head, with the encoders of the ablation study.
 import numpy as np
 import torch
 from torch import nn
 
-# `dipe` (directional profiles, separate source and destination projections) is the full encoder; the other eight
-# are the ablation encoders. flow-only-matched has DIPE's layers and parameter count, both endpoint branches reading
+# `dope` (directional profiles, separate source and destination projections) is the full encoder; the other eight
+# are the ablation encoders. flow-only-matched has DOPE's layers and parameter count, both endpoint branches reading
 # the flow attributes instead of the profiles.
-ENCODERS = ("dipe", "flow-only", "undirected-shared", "source-only", "destination-only", "no-self-exclusion",
+ENCODERS = ("dope", "flow-only", "undirected-shared", "source-only", "destination-only", "no-self-exclusion",
             "directional-shared", "undirected-separate", "flow-only-matched")
-# profile-dropout has DIPE's layers. While training, and for the training flows of the bank and of the label, a flow
+# profile-dropout has DOPE's layers. While training, and for the training flows of the bank and of the label, a flow
 # loses its source profile, its destination profile or both (one of the three at random) with probability
 # PROFILE_DROPOUT, as an endpoint without a profile; validation and test flows keep their profiles.
 VARIANTS = ("profile-dropout",)
@@ -35,7 +35,7 @@ def profile_key(name):
 
 
 class Encoder(nn.Module):
-    def __init__(self, n_features, name="dipe", model=None):
+    def __init__(self, n_features, name="dope", model=None):
         super().__init__()
         base, self.extras = split_name(name)
         model = model or {}
