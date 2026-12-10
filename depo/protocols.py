@@ -77,6 +77,13 @@ def temporal_split(raw, config):
     times = pd.to_datetime(raw.Timestamp, format="mixed", dayfirst=dayfirst, errors="raise")
     if times.isna().any():
         raise ValueError("Missing timestamps")
+    afternoon = config["data"].get("timestamp_afternoon_below")
+    if afternoon is not None:
+        # CICIDS2017 GeneratedLabelledFlows writes a 12-hour clock without AM/PM: 1:00 is 13:00. Captures run from
+        # about 8:00 to 18:00, so an hour below `afternoon` is moved by 12 h; every hour must then lie in 8:00-17:59.
+        times = times.where(times.dt.hour >= afternoon, times + pd.Timedelta(hours=12))
+        if ((times.dt.hour < afternoon) | (times.dt.hour >= afternoon + 10)).any():
+            raise ValueError("Timestamps outside the 12-hour capture window; verify the clock format")
     held = raw.Attack.astype(str).isin(config["data"]["held_out"]).to_numpy()
     assignment = np.full(len(raw), 4, dtype=np.int8)
     for label in sorted(set(raw.loc[~held, "Attack"].astype(str))):

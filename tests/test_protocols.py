@@ -38,5 +38,23 @@ class ProtocolTests(unittest.TestCase):
             times=[pd.to_datetime(parts[p].loc[parts[p].Attack==c,"Timestamp"]) for p in ("train","val_sel","val_thr","test_known")]
             self.assertTrue(all(a.max()<b.min() for a,b in zip(times,times[1:])))
 
+    def test_temporal_twelve_hour_clock(self):
+        # CICIDS2017 style: "4/7/2017 1:00" is 13:00 (no AM/PM); afternoon flows must follow the morning ones.
+        morning=[f"4/7/2017 {9+i//60}:{i%60:02d}" for i in range(100)]
+        afternoon=[f"4/7/2017 {1+i//60}:{i%60:02d}" for i in range(100)]
+        raw=pd.DataFrame(dict(IPV4_SRC_ADDR=["a"]*220,IPV4_DST_ADDR=["b"]*220,
+             Attack=["Benign"]*100+["A"]*100+["U"]*20,row_id=np.arange(220),x=np.arange(220,dtype=float),
+             Timestamp=[morning[i//2] if i%2==0 else afternoon[i//2] for i in range(200)]+morning[:20]))
+        cfg=dict(self.cfg,data=dict(held_out=["U"],timestamp_dayfirst=True,timestamp_afternoon_below=8))
+        parts=temporal_split(raw,cfg)
+        for c in ("Benign","A"):
+            train=parts["train"].loc[parts["train"].Attack==c,"Timestamp"]
+            test=parts["test_known"].loc[parts["test_known"].Attack==c,"Timestamp"]
+            self.assertEqual(int(train.isin(morning).sum()),50)
+            self.assertTrue(test.isin(afternoon).all())
+        bad=raw.copy(); bad.loc[0,"Timestamp"]="4/7/2017 7:00"
+        with self.assertRaises(ValueError):
+            temporal_split(bad,cfg)
+
 if __name__=="__main__":
     unittest.main()

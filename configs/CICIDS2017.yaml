@@ -16,7 +16,7 @@ partitions:                   # other held-out class sets (--partition P1 ... P5
   P4: {held_out: [DoS slowloris, Heartbleed, Infiltration, Web Attack - Sql Injection, Web Attack - XSS]}
   P5: {held_out: [Bot, FTP-Patator, Heartbleed, Infiltration, Web Attack - Sql Injection]}
   duplicate: {protocol: duplicate}
-  temporal: {protocol: temporal, timestamp_dayfirst: true}
+  temporal: {protocol: temporal, timestamp_dayfirst: true, timestamp_afternoon_below: 8}   # 12-hour clock, no AM/PM
 
 split:
   seed: 42
