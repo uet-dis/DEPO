@@ -61,7 +61,7 @@ def benchmark(dataset, seed, root=ROOT, device=None, n=1000, batch_size=256, rep
     err=np.abs(score-np.asarray(single_scores))
     flips=pred!=np.asarray(single_labels)
     # Isolate cache arithmetic: compare both encoders with the same fixed bank and threshold.
-    net, _, _ = load_model(dataset, "dope", seed, meta, root, device)
+    net, _, _ = load_model(dataset, "depo", seed, meta, root, device)
     context = training_profiles(graphs["train"], device)
     emb_error, score_error, cache_flips, reject_flips = [], [], [], []
     with torch.no_grad():
@@ -98,7 +98,7 @@ def benchmark(dataset, seed, root=ROOT, device=None, n=1000, batch_size=256, rep
                 cached_uncached_max_score_error=float(np.max(score_error)),
                 cached_uncached_label_agreement=float(1-np.mean(cache_flips)),
                 cached_uncached_rejection_flips=int(np.sum(reject_flips)))
-    path=Path(root)/"outputs"/config["dataset"]/"dope"/"benchmark"/f"seed_{seed}-{str(device).replace(':','_')}.json"
+    path=Path(root)/"outputs"/config["dataset"]/"depo"/"benchmark"/f"seed_{seed}-{str(device).replace(':','_')}.json"
     write_json(path,result)
     print(path)
     return result

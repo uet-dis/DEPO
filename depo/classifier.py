@@ -19,7 +19,7 @@ from .openset_data import load_data
 from .training import load_model, model_path
 
 # CPU threads for the trees; the fitted forest is the same for any count (scikit-learn draws every tree's seed first).
-CPU_THREADS = int(os.environ.get("DOPE_THREADS", 16))
+CPU_THREADS = int(os.environ.get("DEPO_THREADS", 16))
 
 
 def classifier_path(dataset, encoder, seed, root=ROOT):
@@ -46,7 +46,7 @@ def fit_extra_trees(z, y, K, seed):
         raise ValueError("every known class needs training rows")
     started = time.perf_counter()
     model = ExtraTreesClassifier(n_jobs=CPU_THREADS, random_state=seed).fit(z, y)
-    model.dope_ = dict(fit_rows=len(y), seconds=time.perf_counter() - started, sklearn=sklearn_version)
+    model.depo_ = dict(fit_rows=len(y), seconds=time.perf_counter() - started, sklearn=sklearn_version)
     return model
 
 
@@ -76,13 +76,13 @@ def save_classifier(model, path):
     temporary = path.with_name(path.name + ".tmp")
     joblib.dump(model, temporary, compress=3)
     temporary.replace(path)                 # a run killed while writing leaves no half file under the real name
-    write_json(info_path(path), dict(model.dope_, bytes=path.stat().st_size))
+    write_json(info_path(path), dict(model.depo_, bytes=path.stat().st_size))
 
 
 def load_classifier(path, fingerprint=None):
     # fingerprint None: the encoder is not checked (the self-test).
     model = joblib.load(path)
-    if fingerprint is not None and model.dope_.get("encoder") != fingerprint:
+    if fingerprint is not None and model.depo_.get("encoder") != fingerprint:
         raise ValueError(f"{path}: fitted on another encoder checkpoint; run `python main.py train` (it refits the "
                          f"trees, the encoder is kept)")
     return model
@@ -107,14 +107,14 @@ def fit_classifier(dataset, encoder, seed, root=ROOT, device="cpu", data=None, c
     print(f"{config['dataset']} {encoder} seed {seed}: fitting the extra-trees label on {len(z):,} training flows "
           f"({CPU_THREADS} threads)", flush=True)
     model = fit_extra_trees(z, graphs["train"]["y"].numpy(), metadata["K"], seed)
-    model.dope_["encoder"] = fingerprint
+    model.depo_["encoder"] = fingerprint
     del z
     y_sel = graphs["val_sel"]["y"].numpy()
-    model.dope_["sel_macro_f1"] = float(f1_score(y_sel, classify(model, embed(net, graphs["val_sel"], context,
+    model.depo_["sel_macro_f1"] = float(f1_score(y_sel, classify(model, embed(net, graphs["val_sel"], context,
                                                                                  batch, device)),
                                                  labels=list(range(metadata["K"])), average="macro",
                                                  zero_division=0))
     save_classifier(model, path)
-    print(f"  {model.dope_['seconds']:.0f} s, E_sel macro-F1 {model.dope_['sel_macro_f1']:.4f}, "
+    print(f"  {model.depo_['seconds']:.0f} s, E_sel macro-F1 {model.depo_['sel_macro_f1']:.4f}, "
           f"{path.stat().st_size / 2 ** 20:,.0f} MB saved", flush=True)
     return path

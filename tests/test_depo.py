@@ -3,12 +3,12 @@ import numpy as np
 import pandas as pd
 import torch
 
-from dope.encoder import Encoder, training_profiles
-from dope.inference import FrozenDirectionalEncoder, FrozenDEPO
-from dope.classifier import fit_extra_trees
-from dope.audit import score_bound, summarize_bin
-from dope.openset_data import build_graphs, fit_scaler
-from dope.rejector import calibrate, decide, fit_bank, knn_distance
+from depo.encoder import Encoder, training_profiles
+from depo.inference import FrozenDirectionalEncoder, FrozenDEPO
+from depo.classifier import fit_extra_trees
+from depo.audit import score_bound, summarize_bin
+from depo.openset_data import build_graphs, fit_scaler
+from depo.rejector import calibrate, decide, fit_bank, knn_distance
 
 
 class TestDEPO(unittest.TestCase):
@@ -26,7 +26,7 @@ class TestDEPO(unittest.TestCase):
         self.assertEqual(meta["node_map"], {"a": 0, "b": 1})
         self.assertEqual(meta["fit_fingerprint"], meta2["fit_fingerprint"])
         self.assertEqual(graphs["test_known"]["edge_index"][0, 0].item(), meta["unseen_node"])
-        model = Encoder(1, "dope", {"embedding_dim": 4}).eval()
+        model = Encoder(1, "depo", {"embedding_dim": 4}).eval()
         with torch.no_grad():
             model.fc_out.bias.fill_(0.2)
             model.fc_in.bias.fill_(0.3)
@@ -44,7 +44,7 @@ class TestDEPO(unittest.TestCase):
             knn_distance(bank, z.numpy(), (3,))
 
     def test_standalone_prediction(self):
-        net = Encoder(2, "dope", {"embedding_dim": 4}).eval()
+        net = Encoder(2, "depo", {"embedding_dim": 4}).eval()
         mean_in = torch.tensor([[1., 2.], [0., 0.]])
         mean_out = torch.tensor([[2., 1.], [0., 0.]])
         cache = FrozenDirectionalEncoder(net, ((mean_in, mean_out), None))

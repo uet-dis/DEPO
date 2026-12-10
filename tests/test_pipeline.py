@@ -7,14 +7,14 @@ import numpy as np
 import pandas as pd
 import torch
 
-from dope.classifier import fit_classifier
-from dope.compare import run
-from dope.config import load_config
-from dope.evaluation import evaluate_seed
-from dope.inference import FrozenDEPO
-from dope.openset_data import build_graphs, fit_scaler, save_data, data_folder
-from dope.training import train_seed
-from dope.verify import validate
+from depo.classifier import fit_classifier
+from depo.compare import run
+from depo.config import load_config
+from depo.evaluation import evaluate_seed
+from depo.inference import FrozenDEPO
+from depo.openset_data import build_graphs, fit_scaler, save_data, data_folder
+from depo.training import train_seed
+from depo.verify import validate
 
 
 class PipelineTest(unittest.TestCase):
@@ -40,10 +40,10 @@ class PipelineTest(unittest.TestCase):
             save_data(dataset,graphs,meta,root)
             validate(graphs,meta)
             torch.manual_seed(42)
-            for encoder in ("dope","flow-only"):
+            for encoder in ("depo","flow-only"):
                 train_seed(dataset,encoder,1,root,epochs=2,patience=1,device="cpu",data=(graphs,meta))
                 fit_classifier(dataset,encoder,1,root,"cpu",data=(graphs,meta))
-            out=evaluate_seed(dataset,"dope",1,root)
+            out=evaluate_seed(dataset,"depo",1,root)
             raw=run(dataset,1,"raw",root,"cpu")
             fallback=run(dataset,1,"fallback",root,"cpu")
             for result in (out,raw,fallback):

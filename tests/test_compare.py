@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
-from dope.compare import route_outputs, route_threshold
-from dope.evaluation import EVAL_SPLITS
+from depo.compare import route_outputs, route_threshold
+from depo.evaluation import EVAL_SPLITS
 
 class RouteTests(unittest.TestCase):
     def test_routes(self):
