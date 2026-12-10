@@ -15,7 +15,8 @@ from .rejector import calibrate, decide, fit_bank, knn_distance, logit_ood_score
 def analysis_metrics(scores, source, state, frr, rule, ranking):
     metadata, graphs, predictions = state["metadata"], state["graphs"], state["predictions"]
     K, benign_id = metadata["K"], metadata["benign_id"]
-    threshold = calibrate(scores[source], graphs[source]["y"].numpy(), K, benign_id, frr, rule)
+    threshold = calibrate(scores[source], graphs[source]["y"].numpy(), K, benign_id, frr, rule,
+                          predictions=predictions[source])
     known = decide(scores["test_known"], predictions["test_known"], threshold, K)
     unknown = decide(scores["test_unknown"], predictions["test_unknown"], threshold, K)
     known_y = graphs["test_known"]["y"].numpy()

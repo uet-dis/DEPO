@@ -1,8 +1,8 @@
-# DIPE: Directional Inductive Profile Encoding for Open-Set Network Intrusion Detection
+# DEPO: Directional Endpoint Profiling for Query-Independent Open-Set Network Intrusion Detection
 
 This repository provides the official code and pretrained models for our paper.
 
-DIPE classifies each network flow into one of the known classes or rejects it as Unknown. It encodes a flow
+DEPO classifies each network flow into one of the known classes or rejects it as Unknown. It encodes a flow
 together with the outgoing profile of its source and the incoming profile of its destination, both computed
 from training flows only. An extra-trees classifier gives the known class, and a flow is rejected when its
 distance to the nearest training flow in the reference bank exceeds a threshold set on known validation flows.
@@ -31,8 +31,8 @@ DIPE/
 Python 3.12 and [uv](https://docs.astral.sh/uv/):
 
 ```bash
-git clone https://github.com/uet-dis/DIPE.git
-cd DIPE
+git clone https://github.com/uet-dis/DOPE.git
+cd DOPE
 uv sync
 source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 python main.py selftest
@@ -104,20 +104,13 @@ python main.py train    --dataset all
 python main.py evaluate --dataset all
 ```
 
-## Pretrained models
+## Prepared data and checkpoint migration
 
-`python main.py download --models` downloads the pretrained DIPE encoders of the paper (five seeds per dataset)
-into `checkpoints/`; the ablation encoders below are trained from scratch. Alternatively,
-download `models.zip` from the [release page](https://github.com/uet-dis/DIPE/releases/latest) and unzip it
-in the repository folder. The pretrained models need the prepared datasets: run `download` and `prepare` as
-above; `train` then keeps each pretrained encoder and only fits its extra-trees classifier:
+The internal encoder name remains `dipe`. Schema v2 uses a training-only IP map with one reserved unknown endpoint, and checkpoints and classifiers are bound to the training/selection fingerprint. Old prepared data and legacy model bundles must not be silently reused: run `prepare --force` followed by `train --force` for each dataset/partition. Reproduce the manuscript's metrics on the new schema before claiming equivalence. Group-specific thresholds now use predicted groups on the calibration split, matching inference; old group-specific results must be rerun.
 
-```bash
-python main.py train    --dataset NF-CSE-CIC-IDS2018-v2
-python main.py evaluate --dataset NF-CSE-CIC-IDS2018-v2
-python main.py train    --dataset all                    # the four datasets
-python main.py evaluate --dataset all
-```
+## Independent inference
+
+After preparation and training, instantiate `FrozenDEPO.from_dataset(name, seed=1)` from `dipe.inference`. It loads only the training and calibration tensors, constructs the exact reference index and freezes a training-only IP map and projected profile cache. Call `predict_one(src, dst, features)` or `predict_batch(srcs, dsts, features)` with raw feature values in the saved feature order. The result contains numeric labels (K means Unknown) and rejection scores. Never supply raw IPs as numerical features. For GPU FAISS use a separate instance per worker or serialize calls. The API supports the main mean-profile encoder and global threshold only; it is not a network collector. Benchmark and verify agreement near the threshold before deployment.
 
 ## Ablation and sensitivity
 

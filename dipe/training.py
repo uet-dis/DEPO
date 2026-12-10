@@ -120,7 +120,8 @@ def model_config(config, encoder, seed, metadata, epochs=None, patience=None):
     training = dict(config["training"], epochs=epochs or config["training"]["epochs"],
                     patience=patience or config["training"]["patience"])
     return dict(dataset=config["dataset"], encoder=encoder, seed=seed, F=metadata["F"], K=metadata["K"],
-                classes=metadata["classes"], model=config["model"], training=training)
+                classes=metadata["classes"], model=config["model"], training=training,
+                fit_fingerprint=metadata.get("fit_fingerprint"))
 
 
 def same_settings(stored, current):
@@ -161,7 +162,8 @@ def load_model(dataset, encoder, seed, metadata, root=ROOT, device="cpu"):
         raise FileNotFoundError(f"{path} not found; train it or run `python main.py download --models`")
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     expected = dict(dataset=dataset_name(dataset), encoder=encoder, seed=seed, F=metadata["F"],
-                    K=metadata["K"], classes=metadata["classes"])
+                    K=metadata["K"], classes=metadata["classes"],
+                    fit_fingerprint=metadata.get("fit_fingerprint"))
     for key, value in expected.items():
         if checkpoint["config"].get(key) != value:
             raise ValueError(f"{path} does not match the prepared data ({key})")

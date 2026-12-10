@@ -152,7 +152,8 @@ def evaluate_seed(dataset, encoder, seed, root=ROOT, k=None, frr=None, bank_size
     scores = {n: knn_distance(bank, z, (settings["k"],))[:, 0] for n, z in state["z"].items()}
     graphs, metadata, predictions = state["graphs"], state["metadata"], state["predictions"]
     threshold = calibrate(scores["val_thr"], graphs["val_thr"]["y"].numpy(), metadata["K"],
-                          metadata["benign_id"], settings["frr"], settings["threshold_rule"])
+                          metadata["benign_id"], settings["frr"], settings["threshold_rule"],
+                          predictions=predictions["val_thr"])
     result = metrics(scores["test_known"], scores["test_unknown"], predictions["test_known"],
                      predictions["test_unknown"], graphs["test_known"]["y"].numpy(), threshold, metadata)
     unknown_final = decide(scores["test_unknown"], predictions["test_unknown"], threshold, metadata["K"])

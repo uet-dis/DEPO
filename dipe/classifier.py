@@ -29,6 +29,7 @@ def classifier_path(dataset, encoder, seed, root=ROOT):
 def encoder_fingerprint(checkpoint):
     # Identifies the encoder weights the trees were fitted on (a retrained encoder needs new trees).
     digest = hashlib.sha256()
+    digest.update(str(checkpoint["config"].get("fit_fingerprint")).encode())
     for name in sorted(checkpoint["encoder"]):
         digest.update(name.encode())
         digest.update(checkpoint["encoder"][name].cpu().numpy().tobytes())

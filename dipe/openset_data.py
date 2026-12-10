@@ -2,6 +2,7 @@
 # classes in the test set only; or the host split; records under more than one label removed from the training part
 # only), validation halves, scaling fitted on Benign training flows, and the IP graph. `python main.py download|prepare`.
 import json
+import hashlib
 import time
 import urllib.request
 import zipfile
@@ -274,18 +275,19 @@ def apply_scaler(values, scaler, clip):
 
 def build_graphs(parts, scaler, features, clip):
     # Nodes are IP addresses, edges are flows; known labels are sorted, Unknown = K.
-    ips = np.concatenate([np.concatenate([p.IPV4_SRC_ADDR.astype(str).values,
-                                          p.IPV4_DST_ADDR.astype(str).values])
-                          for p in parts.values()])
+    train = parts["train"]
+    ips = np.concatenate([train.IPV4_SRC_ADDR.astype(str).values,
+                          train.IPV4_DST_ADDR.astype(str).values])
     nodes = {ip: i for i, ip in enumerate(sorted(pd.unique(ips)))}
+    unseen = len(nodes)  # reserved zero-profile row, never used by training flows
     classes = sorted(parts["train"].Attack.astype(str).unique().tolist())
     unknown_classes = sorted(parts["test_unknown"].Attack.astype(str).unique().tolist())
     class_id = {c: i for i, c in enumerate(classes)}
     unknown_id = {c: i for i, c in enumerate(unknown_classes)}
     graphs = {}
     for name, part in parts.items():
-        src = part.IPV4_SRC_ADDR.astype(str).map(nodes).astype(np.int64).values
-        dst = part.IPV4_DST_ADDR.astype(str).map(nodes).astype(np.int64).values
+        src = part.IPV4_SRC_ADDR.astype(str).map(nodes).fillna(unseen).astype(np.int64).values
+        dst = part.IPV4_DST_ADDR.astype(str).map(nodes).fillna(unseen).astype(np.int64).values
         labels = part.Attack.astype(str).values
         n = len(part)
         if name == "test_unknown":
@@ -299,14 +301,30 @@ def build_graphs(parts, scaler, features, clip):
                             edge_attr=torch.from_numpy(x), y=torch.from_numpy(y),
                             y_unknown_id=torch.from_numpy(y_unknown),
                             row_id=torch.from_numpy(part.row_id.values.astype(np.int64)),
-                            num_nodes=len(nodes))
+                            num_nodes=len(nodes) + 1)
     metadata = dict(
         classes=classes, unknown_classes=unknown_classes, K=len(classes), F=len(features),
-        benign_id=class_id["Benign"], num_nodes=len(nodes), features=features, scaler=scaler,
+        benign_id=class_id["Benign"], num_nodes=len(nodes) + 1, features=features, scaler=scaler,
+        node_map=nodes, unseen_node=unseen, schema_version=2, clip=list(clip),
         split_counts={n: len(p) for n, p in parts.items()},
         class_counts={n: p.Attack.astype(str).value_counts().sort_index().to_dict()
                       for n, p in parts.items()})
+    metadata["fit_fingerprint"] = fit_fingerprint(graphs, metadata)
     return graphs, metadata
+
+
+def fit_fingerprint(graphs, metadata):
+    """Bind fitted artifacts to training/selection data, not to test traffic."""
+    digest = hashlib.sha256()
+    header = {k: metadata[k] for k in ("node_map", "features", "classes", "clip", "schema_version")}
+    header["scaler"] = {k: np.asarray(v).tolist() for k, v in metadata["scaler"].items()}
+    digest.update(json.dumps(header, sort_keys=True, separators=(",", ":")).encode())
+    for split_name in ("train", "val_sel"):
+        for key in ("edge_index", "edge_attr", "y", "row_id"):
+            a = graphs[split_name][key].cpu().contiguous().numpy()
+            digest.update(f"{split_name}:{key}:{a.dtype}:{a.shape}".encode())
+            digest.update(a.tobytes())
+    return digest.hexdigest()
 
 
 # Prepared data on disk
@@ -348,6 +366,8 @@ def load_data(dataset, root=ROOT):
     if not (folder / "dataset.json").exists():
         raise FileNotFoundError(f"Run `python main.py prepare --dataset {dataset_name(dataset)}` first")
     metadata = read_json(folder / "dataset.json")
+    if metadata.get("schema_version") != 2:
+        raise ValueError("Legacy prepared data: rerun prepare --force, then train --force")
     graphs = {n: torch.load(folder / f"{n}.pt", map_location="cpu", weights_only=True) for n in SPLITS}
     for name, graph in graphs.items():
         n = len(graph["y"])
@@ -358,4 +378,6 @@ def load_data(dataset, root=ROOT):
             raise ValueError("test_unknown must carry the Unknown label only")
         if name != "test_unknown" and not bool(known.all()):
             raise ValueError(f"Unknown labels found in {name}")
+    if fit_fingerprint(graphs, metadata) != metadata.get("fit_fingerprint"):
+        raise ValueError("Prepared training/selection data do not match the manifest")
     return graphs, metadata

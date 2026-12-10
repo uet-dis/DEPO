@@ -67,6 +67,8 @@ def fit_bank(z, backend=None):
 
 def knn_distance(bank, z, ks=(1,)):
     # Euclidean distance to the k-th nearest normalized bank vector (FAISS returns squares).
+    if not ks or min(ks) < 1 or max(ks) > bank[0].ntotal:
+        raise ValueError("Require 1 <= k <= actual reference bank size")
     q = normalize(z)
     out = np.empty((len(q), len(ks)), np.float64)
     columns = np.array(ks) - 1
@@ -78,23 +80,30 @@ def knn_distance(bank, z, ks=(1,)):
 
 # Threshold and decision
 
-def calibrate(scores, labels, K, benign_id, frr=.01, rule="global"):
-    # Thresholds from E_thr only. per_class falls back to the pooled value below 100 flows.
+def calibrate(scores, labels, K, benign_id, frr=.01, rule="global", *, predictions=None):
+    # Use the same predicted groups at calibration and inference; class_balanced uses true labels.
+    # per_class falls back to the pooled value below 100 flows.
     if not 0 < frr < 1:
         raise ValueError("frr must lie in (0, 1)")
-    scores = np.asarray(scores)
+    scores, labels = np.asarray(scores), np.asarray(labels)
+    if scores.ndim != 1 or labels.shape != scores.shape or not len(scores) or not np.isfinite(scores).all():
+        raise ValueError("Calibration requires finite one-dimensional scores and aligned labels")
+    if rule in ("per_class", "benign_attack"):
+        predictions = np.asarray(predictions)
+        if predictions.shape != scores.shape or not np.isin(predictions, np.arange(K)).all():
+            raise ValueError("Predicted calibration groups required for group-specific thresholds")
     pooled = float(np.quantile(scores, 1 - frr))
     tau, fallback = np.full(K, pooled), []
     if rule == "per_class":
         for c in range(K):
-            selected = scores[labels == c]
+            selected = scores[predictions == c]
             if len(selected) >= 100:
                 tau[c] = float(np.quantile(selected, 1 - frr))
             else:
                 fallback.append(c)
     elif rule == "benign_attack":
         for is_benign in (True, False):
-            selected = scores[(labels == benign_id) == is_benign]
+            selected = scores[(predictions == benign_id) == is_benign]
             value = float(np.quantile(selected, 1 - frr)) if len(selected) else pooled
             tau[(np.arange(K) == benign_id) == is_benign] = value
     elif rule == "class_balanced":
