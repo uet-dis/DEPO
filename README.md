@@ -158,3 +158,14 @@ python main.py train --dataset CICIDS2017 --partition duplicate temporal --force
 python main.py evaluate --dataset CICIDS2017 --partition duplicate temporal
 python -m dipe.verify --dataset CICIDS2017/temporal
 ```
+
+## Raw baseline, cold-start fallback and benchmark
+
+```bash
+python -m dipe.compare --dataset NF-UNSW-NB15-v2 --method raw --seed 1
+python main.py train --dataset NF-UNSW-NB15-v2 --encoder flow-only --force
+python -m dipe.compare --dataset NF-UNSW-NB15-v2 --method fallback --seed 1
+python -m dipe.benchmark --dataset NF-UNSW-NB15-v2 --seed 1 --device cpu --n 1000
+```
+
+The fallback is an experimental variant, not the main DEPO model: route to flow-only when either required profile is absent; calibrate each route on known calibration data (pooled model-specific threshold if fewer than 100 rows). Report route coverage and FRRs; do not promote the variant based on test metrics. Centered scores are used for the pooled ranking metrics and should not be interpreted as calibrated probabilities. The benchmark reports prepared-input-to-label timing and tests batch/permutation agreement. It does not reproduce the manuscript's raw-to-label timings or measure memory; those measurements still require a hardware-specific script and original artifacts.

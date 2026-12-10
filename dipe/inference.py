@@ -92,6 +92,10 @@ class FrozenDEPO:
         if not len(src):
             return np.empty(0, np.int64), np.empty(0, np.float64)
         x = apply_scaler(safe_cast(values), self.scaler, self.clip)
+        return self.predict_preprocessed(src, dst, x)
+
+    def predict_preprocessed(self, src, dst, x):
+        """Internal evaluation path with frozen integer endpoint IDs and scaled features."""
         z = self.cache.encode(src, dst, x).cpu().numpy()
         scores = knn_distance(self.bank, z, (self.k,))[:, 0]
         accepted = scores <= self.tau

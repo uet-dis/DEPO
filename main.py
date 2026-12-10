@@ -114,7 +114,7 @@ def selftest():
             config = load_config(f"{name}/{partition}")
             assert config["dataset"] == dataset_name(f"{name.lower()}/{partition}") == f"{name}/{partition}"
             assert config["data"] == dict(main["data"], **change) and config["split"] == main["split"]
-    assert [len(load_config(name)["partitions"]) for name in DATASETS] == [5, 5, 6, 5]     # BoT: P1 ... P5 + host
+    assert [len(load_config(name)["partitions"]) for name in DATASETS] == [6, 6, 7, 7]  # duplicate, host (BoT), temporal (CIC)
 
     # Records under more than one label: rows 0, 1 are one record under A and B; rows 6, 7, 8 one record under
     # B, A and Benign; rows 3, 4 repeat under one label and stay; row 2 differs by its port.

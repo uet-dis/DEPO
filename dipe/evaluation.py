@@ -148,7 +148,7 @@ def evaluate_seed(dataset, encoder, seed, root=ROOT, k=None, frr=None, bank_size
     settings = {n: state["config"]["rejection"][n] if v is None else v for n, v in given.items()}
     if settings["k"] < 1 or settings["bank_size"] < settings["k"]:
         raise ValueError("Require 1 <= k <= bank size")
-    bank, indices = build_bank(state, settings["bank_size"], "cpu" if state["device"] == "cpu" else None)
+    bank, indices = build_bank(state, settings["bank_size"], "cpu" if str(state["device"]) == "cpu" else None)
     scores = {n: knn_distance(bank, z, (settings["k"],))[:, 0] for n, z in state["z"].items()}
     graphs, metadata, predictions = state["graphs"], state["metadata"], state["predictions"]
     threshold = calibrate(scores["val_thr"], graphs["val_thr"]["y"].numpy(), metadata["K"],

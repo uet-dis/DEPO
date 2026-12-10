@@ -66,7 +66,7 @@ def audit(dataset, seed, per_bin=2000, device=None, root=ROOT):
     bank_rows = candidates[sample_bank(train["y"].numpy()[candidates], settings["bank_size"], seed)]
     # Exclude audit probes from the bank to avoid trivial self-neighbors.
     bank = fit_bank(embed(net, train, context, batch, device, bank_rows, True),
-                    "cpu" if device == "cpu" else None)
+                    "cpu" if str(device) == "cpu" else None)
     val_scores = knn_distance(bank, embed(net, cal, context, batch, device), (k,))[:, 0]
     tau = calibrate(val_scores, cal["y"].numpy(), metadata["K"], metadata["benign_id"],
                     settings["frr"])["tau"]
